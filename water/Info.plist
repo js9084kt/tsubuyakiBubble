@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>water</string>
+			</array>
+			<key>CFBundleURLName</key>
+			<string>com.appricot.bubblesns</string>
+		</dict>
+	</array>
+	<key>GADApplicationIdentifier</key>
+	<string>ca-app-pub-3940256099942544~1458002511</string>
+	<key>UIAppFonts</key>
+	<array>
+		<string>ShipporiMincho-Regular.ttf</string>
+		<string>ZenMaruGothic-Regular.ttf</string>
+		<string>ZenMaruGothic-Medium.ttf</string>
+		<string>ZenKurenaido-Regular.ttf</string>
+		<string>DotGothic16-Regular.ttf</string>
+		<string>MPLUSRounded1c-Regular.ttf</string>
+		<string>YujiSyuku-Regular.ttf</string>
+		<string>KiwiMaru-Regular.ttf</string>
+		<string>KaiseiDecol-Regular.ttf</string>
+		<string>ZenAntiqueSoft-Regular.ttf</string>
+		<string>omake.ttf</string>
+		<string>ShinRetroMaruGothic-R.ttf</string>
+		<string>花鳥風月.ttf</string>
+		<string>花鳥風月ＢＢ.ttf</string>
+		<string>YuseiMagic-Regular.ttf</string>
+		<string>Yomogi-Regular.ttf</string>
+	</array>
+</dict>
+</plist>

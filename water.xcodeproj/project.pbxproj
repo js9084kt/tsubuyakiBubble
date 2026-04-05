@@ -1,0 +1,865 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		62DF07F82EAF2AF90052F70F /* GoogleMobileAds in Frameworks */ = {isa = PBXBuildFile; productRef = 62DF07F82EAF2AF90052F70E /* GoogleMobileAds */; };
+		AE81AD5AE71A48C04C5785B3 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = DB34790E470CF31685E228BF /* Assets.xcassets */; };
+		CA2EA781636C498DBC14400C /* waterWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = A89F0668C490C5DA84C149CC /* waterWidget.swift */; };
+		CEA41A23F4FF338213A62834 /* ZenMaruGothic-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = FBE48B8F39D8D83FE99B4742 /* ZenMaruGothic-Regular.ttf */; };
+		DC8C06132AF934987E076E49 /* waterWidgetExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 49797DE1E24BC42EE8E0A0FF /* waterWidgetExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		ED23319C2E40DC940018E251 /* FirebaseAnalytics in Frameworks */ = {isa = PBXBuildFile; productRef = ED23319B2E40DC940018E251 /* FirebaseAnalytics */; };
+		ED2331A52E40E2C70018E251 /* FirebaseFirestore in Frameworks */ = {isa = PBXBuildFile; productRef = ED2331A42E40E2C70018E251 /* FirebaseFirestore */; };
+		ED7D2EFD2E52E2C000721D93 /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = ED7D2EFC2E52E2C000721D93 /* FirebaseAuth */; };
+		EDFBD5692E8EB44100558112 /* RevenueCat in Frameworks */ = {isa = PBXBuildFile; productRef = EDFBD5682E8EB44100558112 /* RevenueCat */; };
+		EDFBD56B2E8EB44100558112 /* RevenueCatUI in Frameworks */ = {isa = PBXBuildFile; productRef = EDFBD56A2E8EB44100558112 /* RevenueCatUI */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		46C3D82789737739D24904C2 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = ED2331352E1BE2AC0018E251 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = AA59BD5F36B7379F17C47600;
+			remoteInfo = waterWidgetExtension;
+		};
+		ED2331502E1BE2AE0018E251 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = ED2331352E1BE2AC0018E251 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = ED23313C2E1BE2AC0018E251;
+			remoteInfo = water;
+		};
+		ED23315A2E1BE2AE0018E251 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = ED2331352E1BE2AC0018E251 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = ED23313C2E1BE2AC0018E251;
+			remoteInfo = water;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		A2BA2886917EDE18EF271501 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				DC8C06132AF934987E076E49 /* waterWidgetExtension.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		49797DE1E24BC42EE8E0A0FF /* waterWidgetExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = waterWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		A89F0668C490C5DA84C149CC /* waterWidget.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = waterWidget.swift; sourceTree = "<group>"; };
+		DB34790E470CF31685E228BF /* Assets.xcassets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		ED23313D2E1BE2AC0018E251 /* water.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = water.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		ED23314F2E1BE2AE0018E251 /* waterTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = waterTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		ED2331592E1BE2AE0018E251 /* waterUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = waterUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		FBE48B8F39D8D83FE99B4742 /* ZenMaruGothic-Regular.ttf */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = file; path = "ZenMaruGothic-Regular.ttf"; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		EDDA90912E5DA1D2003BAC17 /* Exceptions for "water" folder in "water" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = ED23313C2E1BE2AC0018E251 /* water */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		ED23313F2E1BE2AC0018E251 /* water */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				EDDA90912E5DA1D2003BAC17 /* Exceptions for "water" folder in "water" target */,
+			);
+			path = water;
+			sourceTree = "<group>";
+		};
+		ED2331522E1BE2AE0018E251 /* waterTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = waterTests;
+			sourceTree = "<group>";
+		};
+		ED23315C2E1BE2AE0018E251 /* waterUITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = waterUITests;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		6C1AF41F76EECC1E32E8CC93 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		ED23313A2E1BE2AC0018E251 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				EDFBD5692E8EB44100558112 /* RevenueCat in Frameworks */,
+				EDFBD56B2E8EB44100558112 /* RevenueCatUI in Frameworks */,
+				ED23319C2E40DC940018E251 /* FirebaseAnalytics in Frameworks */,
+				ED7D2EFD2E52E2C000721D93 /* FirebaseAuth in Frameworks */,
+				ED2331A52E40E2C70018E251 /* FirebaseFirestore in Frameworks */,
+				62DF07F82EAF2AF90052F70F /* GoogleMobileAds in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		ED23314C2E1BE2AE0018E251 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		ED2331562E1BE2AE0018E251 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		49B9DE9FC8C6991E6C2ABCF1 /* iOS */ = {
+			isa = PBXGroup;
+			children = (
+			);
+			name = iOS;
+			sourceTree = "<group>";
+		};
+		7A8258C507DD1CDE1D74703F /* waterWidget */ = {
+			isa = PBXGroup;
+			children = (
+				A89F0668C490C5DA84C149CC /* waterWidget.swift */,
+				DB34790E470CF31685E228BF /* Assets.xcassets */,
+				FBE48B8F39D8D83FE99B4742 /* ZenMaruGothic-Regular.ttf */,
+			);
+			path = waterWidget;
+			sourceTree = "<group>";
+		};
+		ED2331342E1BE2AC0018E251 = {
+			isa = PBXGroup;
+			children = (
+				ED23313F2E1BE2AC0018E251 /* water */,
+				ED2331522E1BE2AE0018E251 /* waterTests */,
+				ED23315C2E1BE2AE0018E251 /* waterUITests */,
+				ED2331A32E40E2C70018E251 /* Frameworks */,
+				ED23313E2E1BE2AC0018E251 /* Products */,
+				7A8258C507DD1CDE1D74703F /* waterWidget */,
+			);
+			sourceTree = "<group>";
+		};
+		ED23313E2E1BE2AC0018E251 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				ED23313D2E1BE2AC0018E251 /* water.app */,
+				ED23314F2E1BE2AE0018E251 /* waterTests.xctest */,
+				ED2331592E1BE2AE0018E251 /* waterUITests.xctest */,
+				49797DE1E24BC42EE8E0A0FF /* waterWidgetExtension.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		ED2331A32E40E2C70018E251 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				49B9DE9FC8C6991E6C2ABCF1 /* iOS */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		AA59BD5F36B7379F17C47600 /* waterWidgetExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B99E6F3BBA58C7FB034ECDD8 /* Build configuration list for PBXNativeTarget "waterWidgetExtension" */;
+			buildPhases = (
+				82128C18801224A4F0FD7C5E /* Sources */,
+				6C1AF41F76EECC1E32E8CC93 /* Frameworks */,
+				209B1E1744FC3758C9C1622B /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = waterWidgetExtension;
+			productName = waterWidgetExtension;
+			productReference = 49797DE1E24BC42EE8E0A0FF /* waterWidgetExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		ED23313C2E1BE2AC0018E251 /* water */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = ED2331632E1BE2AE0018E251 /* Build configuration list for PBXNativeTarget "water" */;
+			buildPhases = (
+				ED2331392E1BE2AC0018E251 /* Sources */,
+				ED23313A2E1BE2AC0018E251 /* Frameworks */,
+				ED23313B2E1BE2AC0018E251 /* Resources */,
+				A2BA2886917EDE18EF271501 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				DEBE9EE03912605B01619E7E /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				ED23313F2E1BE2AC0018E251 /* water */,
+			);
+			name = water;
+			packageProductDependencies = (
+				ED23319B2E40DC940018E251 /* FirebaseAnalytics */,
+				ED2331A42E40E2C70018E251 /* FirebaseFirestore */,
+				ED7D2EFC2E52E2C000721D93 /* FirebaseAuth */,
+				EDFBD5682E8EB44100558112 /* RevenueCat */,
+				EDFBD56A2E8EB44100558112 /* RevenueCatUI */,
+				62DF07F82EAF2AF90052F70E /* GoogleMobileAds */,
+			);
+			productName = water;
+			productReference = ED23313D2E1BE2AC0018E251 /* water.app */;
+			productType = "com.apple.product-type.application";
+		};
+		ED23314E2E1BE2AE0018E251 /* waterTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = ED2331662E1BE2AE0018E251 /* Build configuration list for PBXNativeTarget "waterTests" */;
+			buildPhases = (
+				ED23314B2E1BE2AE0018E251 /* Sources */,
+				ED23314C2E1BE2AE0018E251 /* Frameworks */,
+				ED23314D2E1BE2AE0018E251 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				ED2331512E1BE2AE0018E251 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				ED2331522E1BE2AE0018E251 /* waterTests */,
+			);
+			name = waterTests;
+			productName = waterTests;
+			productReference = ED23314F2E1BE2AE0018E251 /* waterTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		ED2331582E1BE2AE0018E251 /* waterUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = ED2331692E1BE2AE0018E251 /* Build configuration list for PBXNativeTarget "waterUITests" */;
+			buildPhases = (
+				ED2331552E1BE2AE0018E251 /* Sources */,
+				ED2331562E1BE2AE0018E251 /* Frameworks */,
+				ED2331572E1BE2AE0018E251 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				ED23315B2E1BE2AE0018E251 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				ED23315C2E1BE2AE0018E251 /* waterUITests */,
+			);
+			name = waterUITests;
+			productName = waterUITests;
+			productReference = ED2331592E1BE2AE0018E251 /* waterUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		ED2331352E1BE2AC0018E251 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1620;
+				LastUpgradeCheck = 1620;
+				TargetAttributes = {
+					AA59BD5F36B7379F17C47600 = {
+						CreatedOnToolsVersion = 16.2;
+						SystemCapabilities = {
+							com.apple.ApplicationGroups.iOS = {
+								enabled = 1;
+							};
+						};
+					};
+					ED23313C2E1BE2AC0018E251 = {
+						CreatedOnToolsVersion = 16.2;
+						SystemCapabilities = {
+							com.apple.ApplicationGroups.iOS = {
+								enabled = 1;
+							};
+						};
+					};
+					ED23314E2E1BE2AE0018E251 = {
+						CreatedOnToolsVersion = 16.2;
+						TestTargetID = ED23313C2E1BE2AC0018E251;
+					};
+					ED2331582E1BE2AE0018E251 = {
+						CreatedOnToolsVersion = 16.2;
+						TestTargetID = ED23313C2E1BE2AC0018E251;
+					};
+				};
+			};
+			buildConfigurationList = ED2331382E1BE2AC0018E251 /* Build configuration list for PBXProject "water" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = ED2331342E1BE2AC0018E251;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				ED2331982E40DC940018E251 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
+				EDDA907A2E5602BE003BAC17 /* XCRemoteSwiftPackageReference "FSCalendar" */,
+				EDFBD5652E8EB44100558112 /* XCRemoteSwiftPackageReference "purchases-ios" */,
+				62DF07F72EAF2AF90052F70F /* XCRemoteSwiftPackageReference "swift-package-manager-google-mobile-ads" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = ED23313E2E1BE2AC0018E251 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				ED23313C2E1BE2AC0018E251 /* water */,
+				ED23314E2E1BE2AE0018E251 /* waterTests */,
+				ED2331582E1BE2AE0018E251 /* waterUITests */,
+				AA59BD5F36B7379F17C47600 /* waterWidgetExtension */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		209B1E1744FC3758C9C1622B /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AE81AD5AE71A48C04C5785B3 /* Assets.xcassets in Resources */,
+				CEA41A23F4FF338213A62834 /* ZenMaruGothic-Regular.ttf in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		ED23313B2E1BE2AC0018E251 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		ED23314D2E1BE2AE0018E251 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		ED2331572E1BE2AE0018E251 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		82128C18801224A4F0FD7C5E /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				CA2EA781636C498DBC14400C /* waterWidget.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		ED2331392E1BE2AC0018E251 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		ED23314B2E1BE2AE0018E251 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		ED2331552E1BE2AE0018E251 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		DEBE9EE03912605B01619E7E /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = waterWidgetExtension;
+			target = AA59BD5F36B7379F17C47600 /* waterWidgetExtension */;
+			targetProxy = 46C3D82789737739D24904C2 /* PBXContainerItemProxy */;
+		};
+		ED2331512E1BE2AE0018E251 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = ED23313C2E1BE2AC0018E251 /* water */;
+			targetProxy = ED2331502E1BE2AE0018E251 /* PBXContainerItemProxy */;
+		};
+		ED23315B2E1BE2AE0018E251 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = ED23313C2E1BE2AC0018E251 /* water */;
+			targetProxy = ED23315A2E1BE2AE0018E251 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		1A1FFEA729257A82D14DF7F7 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME = WidgetBackground;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = waterWidget/waterWidget.entitlements;
+				CURRENT_PROJECT_VERSION = 9;
+				DEVELOPMENT_TEAM = R9RK4BHP83;
+				INFOPLIST_FILE = waterWidget/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.2;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.appricot.bubblesns.widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		C0AE09E82297C1A5FE988B5A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME = WidgetBackground;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = waterWidget/waterWidget.entitlements;
+				CURRENT_PROJECT_VERSION = 9;
+				DEVELOPMENT_TEAM = R9RK4BHP83;
+				INFOPLIST_FILE = waterWidget/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.2;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.appricot.bubblesns.widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 5.0;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		ED2331612E1BE2AE0018E251 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.2;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		ED2331622E1BE2AE0018E251 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.2;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		ED2331642E1BE2AE0018E251 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = water/water.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 9;
+				DEVELOPMENT_ASSET_PATHS = "\"water/Preview Content\"";
+				DEVELOPMENT_TEAM = R9RK4BHP83;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = water/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "つぶやきバブル";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = NO;
+				INFOPLIST_KEY_UILaunchStoryboardName = LaunchScreen;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.appricot.bubblesns;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		ED2331652E1BE2AE0018E251 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = water/water.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 9;
+				DEVELOPMENT_ASSET_PATHS = "\"water/Preview Content\"";
+				DEVELOPMENT_TEAM = R9RK4BHP83;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = water/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "つぶやきバブル";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = NO;
+				INFOPLIST_KEY_UILaunchStoryboardName = LaunchScreen;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.appricot.bubblesns;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		ED2331672E1BE2AE0018E251 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = R9RK4BHP83;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.2;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.appricot.bubblesns;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/water.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/water";
+			};
+			name = Debug;
+		};
+		ED2331682E1BE2AE0018E251 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = R9RK4BHP83;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.2;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.appricot.bubblesns;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/water.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/water";
+			};
+			name = Release;
+		};
+		ED23316A2E1BE2AE0018E251 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = R9RK4BHP83;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.appricot.bubblesns;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = water;
+			};
+			name = Debug;
+		};
+		ED23316B2E1BE2AE0018E251 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = R9RK4BHP83;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.appricot.bubblesns;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = water;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		B99E6F3BBA58C7FB034ECDD8 /* Build configuration list for PBXNativeTarget "waterWidgetExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C0AE09E82297C1A5FE988B5A /* Release */,
+				1A1FFEA729257A82D14DF7F7 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		ED2331382E1BE2AC0018E251 /* Build configuration list for PBXProject "water" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				ED2331612E1BE2AE0018E251 /* Debug */,
+				ED2331622E1BE2AE0018E251 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		ED2331632E1BE2AE0018E251 /* Build configuration list for PBXNativeTarget "water" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				ED2331642E1BE2AE0018E251 /* Debug */,
+				ED2331652E1BE2AE0018E251 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		ED2331662E1BE2AE0018E251 /* Build configuration list for PBXNativeTarget "waterTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				ED2331672E1BE2AE0018E251 /* Debug */,
+				ED2331682E1BE2AE0018E251 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		ED2331692E1BE2AE0018E251 /* Build configuration list for PBXNativeTarget "waterUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				ED23316A2E1BE2AE0018E251 /* Debug */,
+				ED23316B2E1BE2AE0018E251 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		62DF07F72EAF2AF90052F70F /* XCRemoteSwiftPackageReference "swift-package-manager-google-mobile-ads" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/googleads/swift-package-manager-google-mobile-ads.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 12.12.0;
+			};
+		};
+		ED2331982E40DC940018E251 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/firebase/firebase-ios-sdk";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 12.0.0;
+			};
+		};
+		EDDA907A2E5602BE003BAC17 /* XCRemoteSwiftPackageReference "FSCalendar" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/WenchaoD/FSCalendar";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.8.4;
+			};
+		};
+		EDFBD5652E8EB44100558112 /* XCRemoteSwiftPackageReference "purchases-ios" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/RevenueCat/purchases-ios";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 5.40.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		62DF07F82EAF2AF90052F70E /* GoogleMobileAds */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 62DF07F72EAF2AF90052F70F /* XCRemoteSwiftPackageReference "swift-package-manager-google-mobile-ads" */;
+			productName = GoogleMobileAds;
+		};
+		ED23319B2E40DC940018E251 /* FirebaseAnalytics */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = ED2331982E40DC940018E251 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseAnalytics;
+		};
+		ED2331A42E40E2C70018E251 /* FirebaseFirestore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = ED2331982E40DC940018E251 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseFirestore;
+		};
+		ED7D2EFC2E52E2C000721D93 /* FirebaseAuth */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = ED2331982E40DC940018E251 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseAuth;
+		};
+		EDFBD5682E8EB44100558112 /* RevenueCat */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = EDFBD5652E8EB44100558112 /* XCRemoteSwiftPackageReference "purchases-ios" */;
+			productName = RevenueCat;
+		};
+		EDFBD56A2E8EB44100558112 /* RevenueCatUI */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = EDFBD5652E8EB44100558112 /* XCRemoteSwiftPackageReference "purchases-ios" */;
+			productName = RevenueCatUI;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = ED2331352E1BE2AC0018E251 /* Project object */;
+}

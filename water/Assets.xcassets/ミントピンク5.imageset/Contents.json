@@ -1,0 +1,21 @@
+{
+  "images" : [
+    {
+      "filename" : "u8539461159_Extreme_close-up_top-down_view_looking_directly_i_0785e6c7-133d-4ef8-8b51-a136ac2c34d5_1.png",
+      "idiom" : "universal",
+      "scale" : "1x"
+    },
+    {
+      "idiom" : "universal",
+      "scale" : "2x"
+    },
+    {
+      "idiom" : "universal",
+      "scale" : "3x"
+    }
+  ],
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  }
+}

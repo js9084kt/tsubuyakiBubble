@@ -1,0 +1,21 @@
+{
+  "images" : [
+    {
+      "filename" : "u8539461159_Lush_green_forest_upper_two-thirds_filled_with_de_58361d7d-3f31-4d8f-8ea9-86a37bcea4ce_2.png",
+      "idiom" : "universal",
+      "scale" : "1x"
+    },
+    {
+      "idiom" : "universal",
+      "scale" : "2x"
+    },
+    {
+      "idiom" : "universal",
+      "scale" : "3x"
+    }
+  ],
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  }
+}

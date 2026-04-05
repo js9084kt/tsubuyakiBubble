@@ -1,0 +1,21 @@
+{
+  "images" : [
+    {
+      "filename" : "u8539461159_Underwater_scene_upper_two-thirds_glowing_blue_wa_f9178fe7-8afc-4bf0-b510-e52f7a8d182a_3 (1) (1).png",
+      "idiom" : "universal",
+      "scale" : "1x"
+    },
+    {
+      "idiom" : "universal",
+      "scale" : "2x"
+    },
+    {
+      "idiom" : "universal",
+      "scale" : "3x"
+    }
+  ],
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  }
+}

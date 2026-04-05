@@ -1,0 +1,21 @@
+{
+  "images" : [
+    {
+      "filename" : "Generated Image September 17, 2025 - 9_38PM (3).jpeg",
+      "idiom" : "universal",
+      "scale" : "1x"
+    },
+    {
+      "idiom" : "universal",
+      "scale" : "2x"
+    },
+    {
+      "idiom" : "universal",
+      "scale" : "3x"
+    }
+  ],
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  }
+}

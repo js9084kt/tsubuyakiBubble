@@ -1,0 +1,21 @@
+{
+  "images" : [
+    {
+      "filename" : "u8539461159_Dense_forest_upper_two-thirds_filled_with_deep_gr_bfffe27e-62dd-41d1-8e84-5f94adf8dc4f_2.png",
+      "idiom" : "universal",
+      "scale" : "1x"
+    },
+    {
+      "idiom" : "universal",
+      "scale" : "2x"
+    },
+    {
+      "idiom" : "universal",
+      "scale" : "3x"
+    }
+  ],
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  }
+}

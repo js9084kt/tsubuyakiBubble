@@ -1,0 +1,21 @@
+{
+  "images" : [
+    {
+      "filename" : "unwatermarked_Gemini_Generated_Image_j0b9rbj0b9rbj0b9.png",
+      "idiom" : "universal",
+      "scale" : "1x"
+    },
+    {
+      "idiom" : "universal",
+      "scale" : "2x"
+    },
+    {
+      "idiom" : "universal",
+      "scale" : "3x"
+    }
+  ],
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  }
+}
