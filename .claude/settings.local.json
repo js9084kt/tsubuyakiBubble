@@ -52,7 +52,13 @@
       "WebFetch(domain:medium.com)",
       "WebFetch(domain:blog.logrocket.com)",
       "WebFetch(domain:css-tricks.com)",
-      "WebFetch(domain:qiita.com)"
+      "WebFetch(domain:qiita.com)",
+      "Bash(gh repo:*)",
+      "WebFetch(domain:api.github.com)",
+      "Bash(uuidgen)",
+      "Bash(brew install:*)",
+      "Bash(grep -l \"L\\\\.\" /Users/takizawakousuke/Desktop/water/water/*.swift)",
+      "Bash(grep -n '\"つぶやきバブル\"|\"今日の気持ちを\\\\|\"新しいパスコード|\"確認のためもう一度\\\\|\"一致しません \" /Users/takizawakousuke/Desktop/water/water/ContentView.swift)"
     ],
     "deny": [],
     "ask": []

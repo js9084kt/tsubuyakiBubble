@@ -245,21 +245,30 @@ private func baseBackgroundName(caseName: String?, rawType: String?, theme: Stri
 
     if let caseName {
         switch caseName {
-        case "sunset": return "海岸"
-        case "forest": return "森"
-        case "sakura": return "桜"
-        case "seafloor": return "海底"
-        case "desert": return "砂漠"
-        case "stars": return "大空"
-        case "city": return "町"
-        case "snowycity": return "雪の町"
-        case "beach": return "浜辺"
-        case "urban": return "都会"
+        case "sunset": return "水平線"
+        case "desert": return "一本道"
+        case "beach": return "カフェ"
+        case "forest": return "木漏れ日"
+        case "city": return "鳥居"
+        case "urban": return "ベランダ"
+        case "stars": return "風車と丘"
+        case "sakura": return "桜と水鏡"
+        case "snowycity": return "雪と街灯"
         default: break
         }
     }
 
-    if let rawType, !rawType.isEmpty { return rawType }
+    // 旧テーマ名のマイグレーション
+    if let rawType, !rawType.isEmpty {
+        let migration: [String: String] = [
+            "海底": "水平線", "海岸": "水平線",
+            "森": "木漏れ日", "大空": "風車と丘",
+            "砂漠": "一本道", "町": "鳥居",
+            "桜": "桜と水鏡", "雪の町": "雪と街灯",
+            "浜辺": "カフェ", "都会": "ベランダ"
+        ]
+        return migration[rawType] ?? rawType
+    }
     return nil
 }
 

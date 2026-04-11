@@ -21,8 +21,111 @@ import WidgetKit
 import NaturalLanguage
 import Translation
 
+/// 折り返しフローレイアウト（最大行数制限付き）
+private struct FlowLayout: Layout {
+    var spacing: CGFloat = 6
+    var maxLines: Int = .max
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rows = computeRows(proposal: proposal, subviews: subviews)
+        let limited = Array(rows.prefix(maxLines))
+        let height = limited.enumerated().reduce(CGFloat.zero) { acc, pair in
+            acc + pair.element.map { subviews[$0].sizeThatFits(.unspecified).height }.max()! + (pair.offset > 0 ? spacing : 0)
+        }
+        return CGSize(width: proposal.width ?? 0, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let rows = computeRows(proposal: proposal, subviews: subviews)
+        let limited = Array(rows.prefix(maxLines))
+        var y = bounds.minY
+        for row in limited {
+            let rowH = row.map { subviews[$0].sizeThatFits(.unspecified).height }.max() ?? 0
+            var x = bounds.minX
+            for idx in row {
+                let size = subviews[idx].sizeThatFits(.unspecified)
+                subviews[idx].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+                x += size.width + spacing
+            }
+            y += rowH + spacing
+        }
+    }
+
+    private func computeRows(proposal: ProposedViewSize, subviews: Subviews) -> [[Int]] {
+        let maxW = proposal.width ?? .infinity
+        var rows: [[Int]] = [[]]
+        var x: CGFloat = 0
+        for (i, sub) in subviews.enumerated() {
+            let size = sub.sizeThatFits(.unspecified)
+            if !rows[rows.count - 1].isEmpty && x + size.width > maxW {
+                rows.append([])
+                x = 0
+            }
+            rows[rows.count - 1].append(i)
+            x += size.width + spacing
+        }
+        return rows
+    }
+}
+
 private enum OverlayStyle {
-    static let modalScrimOpacity: Double = 0.55
+    static let modalScrimOpacity: Double = 0.60
+}
+
+private struct ModalScrimLayer: View {
+    var body: some View {
+        Color.black.opacity(OverlayStyle.modalScrimOpacity)
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+    }
+}
+
+private struct SharedOverlayBackdrop<Effects: View>: View {
+    @ViewBuilder var effects: () -> Effects
+
+    var body: some View {
+        ZStack {
+            ModalScrimLayer()
+            effects()
+        }
+    }
+}
+
+private func unifiedSelectionText(_ selected: Bool) -> Color {
+    .white.opacity(selected ? 1.0 : 0.78)
+}
+
+private func unifiedSelectionFill(_ selected: Bool) -> Color {
+    Color.white.opacity(selected ? 0.34 : 0.08)
+}
+
+private func unifiedSelectionStroke(_ selected: Bool) -> Color {
+    Color.white.opacity(selected ? 0.88 : 0.14)
+}
+
+private func unifiedSelectionShadow(_ selected: Bool) -> Color {
+    Color.white.opacity(selected ? 0.18 : 0.0)
+}
+
+private func mergedOrderedTags(_ groups: [[String]], preferredOrder: [String] = []) -> [String] {
+    let flattened = groups.flatMap { $0 }
+    guard !flattened.isEmpty else { return [] }
+
+    let available = Set(flattened)
+    var seen = Set<String>()
+    var result: [String] = []
+
+    for tag in preferredOrder where available.contains(tag) {
+        if seen.insert(tag).inserted {
+            result.append(tag)
+        }
+    }
+
+    for tag in flattened where seen.insert(tag).inserted {
+        result.append(tag)
+    }
+
+    return result
 }
 
 #if DEBUG
@@ -138,8 +241,8 @@ enum DailyReminderNotifications {
         center.removePendingNotificationRequests(withIdentifiers: [reminderID])
 
         let content = UNMutableNotificationContent()
-        content.title = "つぶやきバブル"
-        content.body = "今日の気持ちを、そっと流してみませんか。"
+        content.title = L.reminderTitle
+        content.body = L.reminderBody
         content.sound = .default
 
         var components = DateComponents()
@@ -251,7 +354,7 @@ extension AppleAuth: ASAuthorizationControllerDelegate {
             let nonce = currentNonce
         else {
             print("❌ [AppleAuth] トークン取得に失敗しました")
-            completion?(.failure(NSError(domain: "AppleAuth", code: -1, userInfo: [NSLocalizedDescriptionKey:"認証情報の取得に失敗しました。再度お試しください。"])))
+            completion?(.failure(NSError(domain: "AppleAuth", code: -1, userInfo: [NSLocalizedDescriptionKey: L.authInfoUnavailable])))
             return
         }
 
@@ -269,7 +372,7 @@ extension AppleAuth: ASAuthorizationControllerDelegate {
                 let userFriendlyError = NSError(
                     domain: "AppleAuth",
                     code: (error as NSError).code,
-                    userInfo: [NSLocalizedDescriptionKey: "サインインに失敗しました。ネットワーク接続を確認して再度お試しください。"]
+                    userInfo: [NSLocalizedDescriptionKey: L.signInFailedNetwork]
                 )
                 self.completion?(.failure(userFriendlyError))
                 return
@@ -287,7 +390,7 @@ extension AppleAuth: ASAuthorizationControllerDelegate {
            nsError.code == ASAuthorizationError.canceled.rawValue {
             print("ℹ️ [AppleAuth] ユーザーがキャンセルしました")
             // キャンセルは特別なエラーコードで返す（UI側で判別可能にする）
-            completion?(.failure(NSError(domain: "AppleAuth", code: -999, userInfo: [NSLocalizedDescriptionKey: "キャンセルされました"])))
+            completion?(.failure(NSError(domain: "AppleAuth", code: -999, userInfo: [NSLocalizedDescriptionKey: L.cancelled])))
             return
         }
 
@@ -295,7 +398,7 @@ extension AppleAuth: ASAuthorizationControllerDelegate {
         let userFriendlyError = NSError(
             domain: "AppleAuth",
             code: nsError.code,
-            userInfo: [NSLocalizedDescriptionKey: "Apple IDでのサインインに失敗しました。再度お試しください。"]
+            userInfo: [NSLocalizedDescriptionKey: L.appleSignInFailed]
         )
         completion?(.failure(userFriendlyError))
     }
@@ -430,7 +533,7 @@ struct SignInWithAppleButtonView: View {
                     let userFriendlyError = NSError(
                         domain: "AppleAuth",
                         code: nsError.code,
-                        userInfo: [NSLocalizedDescriptionKey: "Apple IDでのサインインに失敗しました。ネットワーク接続を確認して再度お試しください。"]
+                        userInfo: [NSLocalizedDescriptionKey: L.appleSignInFailedNetwork]
                     )
                     onDone?(.failure(userFriendlyError))
                 }
@@ -448,7 +551,7 @@ struct SignInWithAppleButtonView: View {
             let nonce = AppleAuthHelper.currentNonce
         else {
             print("❌ トークン取得に失敗")
-            onDone?(.failure(NSError(domain: "AppleAuth", code: -1, userInfo: [NSLocalizedDescriptionKey: "認証情報の取得に失敗しました。再度お試しください。"])))
+            onDone?(.failure(NSError(domain: "AppleAuth", code: -1, userInfo: [NSLocalizedDescriptionKey: L.authInfoUnavailable])))
             return
         }
 
@@ -469,7 +572,7 @@ struct SignInWithAppleButtonView: View {
                 let userFriendlyError = NSError(
                     domain: "AppleAuth",
                     code: (error as NSError).code,
-                    userInfo: [NSLocalizedDescriptionKey: "サインインに失敗しました。ネットワーク接続を確認して再度お試しください。"]
+                    userInfo: [NSLocalizedDescriptionKey: L.signInFailedNetwork]
                 )
                 onDone?(.failure(userFriendlyError))
                 return
@@ -742,7 +845,7 @@ struct PasscodeSetupView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var step: Step = .enter
     @State private var input: String = ""
-    @State private var hint: String = "新しいパスコード（4桁）"
+    @State private var hint: String = L.passcodeNewHint
 
     var body: some View {
         NavigationView {
@@ -782,11 +885,11 @@ struct PasscodeSetupView: View {
         case .enter:
             step = .confirm(input)
             input = ""
-            hint = "確認のためもう一度入力"
+            hint = L.passcodeConfirmHint
         case .confirm(let first):
             guard input == first else {
                 input = ""
-                hint = "一致しません。最初からやり直してください"
+                hint = L.passcodeMismatch
                 step = .enter
                 return
             }
@@ -838,17 +941,69 @@ private enum DefaultsKey {
 enum AppLanguage: String, CaseIterable, Identifiable {
     case ja = "ja"
     case en = "en"
+    case zhHans = "zh-Hans"
+    case zhHant = "zh-Hant"
+    case ko = "ko"
+    case es = "es"
+    case fr = "fr"
+    case de = "de"
+    case ptBR = "pt-BR"
+    case it = "it"
+    case th = "th"
+    case id = "id"
+    case vi = "vi"
+
     var id: String { rawValue }
+
     var displayName: String {
         switch self {
         case .ja: return "日本語"
         case .en: return "English"
+        case .zhHans: return "简体中文"
+        case .zhHant: return "繁體中文"
+        case .ko: return "한국어"
+        case .es: return "Español"
+        case .fr: return "Français"
+        case .de: return "Deutsch"
+        case .ptBR: return "Português (Brasil)"
+        case .it: return "Italiano"
+        case .th: return "ไทย"
+        case .id: return "Bahasa Indonesia"
+        case .vi: return "Tiếng Việt"
         }
     }
+
+    var localeIdentifier: String {
+        switch self {
+        case .ja: return "ja_JP"
+        case .en: return "en_US"
+        case .zhHans: return "zh_CN"
+        case .zhHant: return "zh_TW"
+        case .ko: return "ko_KR"
+        case .es: return "es_ES"
+        case .fr: return "fr_FR"
+        case .de: return "de_DE"
+        case .ptBR: return "pt_BR"
+        case .it: return "it_IT"
+        case .th: return "th_TH"
+        case .id: return "id_ID"
+        case .vi: return "vi_VN"
+        }
+    }
+
+    var usesLatinTypography: Bool {
+        switch self {
+        case .ja, .zhHans, .zhHant, .ko, .th:
+            return false
+        default:
+            return true
+        }
+    }
+
     static var current: AppLanguage {
         if UserDefaults.standard.bool(forKey: DefaultsKey.appLanguageManuallySet),
            let saved = UserDefaults.standard.string(forKey: DefaultsKey.appLanguage) {
-            return fromStored(saved) ?? .ja
+            return fromStored(saved) ?? defaultLanguage
         }
         return deviceLanguage
     }
@@ -861,6 +1016,28 @@ enum AppLanguage: String, CaseIterable, Identifiable {
             return .ja
         case "en", "english", "英語":
             return .en
+        case "zh-hans", "zh_cn", "zh-cn", "simplified chinese", "简体中文":
+            return .zhHans
+        case "zh-hant", "zh_tw", "zh-tw", "traditional chinese", "繁體中文", "繁体中文":
+            return .zhHant
+        case "ko", "kr", "korean", "한국어":
+            return .ko
+        case "es", "español", "spanish":
+            return .es
+        case "fr", "français", "french":
+            return .fr
+        case "de", "deutsch", "german":
+            return .de
+        case "pt-br", "pt_br", "portuguese", "português", "português (brasil)":
+            return .ptBR
+        case "it", "italiano", "italian":
+            return .it
+        case "th", "thai", "ไทย":
+            return .th
+        case "id", "bahasa indonesia", "indonesian":
+            return .id
+        case "vi", "tiếng việt", "vietnamese":
+            return .vi
         default:
             return AppLanguage(rawValue: normalized)
         }
@@ -868,7 +1045,19 @@ enum AppLanguage: String, CaseIterable, Identifiable {
 
     static var deviceLanguage: AppLanguage {
         let preferred = Locale.preferredLanguages.first ?? "en"
-        if preferred.hasPrefix("ja") { return .ja }
+        let lower = preferred.lowercased()
+        if lower.hasPrefix("ja") { return .ja }
+        if lower.hasPrefix("zh-hans") || lower.hasPrefix("zh-cn") { return .zhHans }
+        if lower.hasPrefix("zh-hant") || lower.hasPrefix("zh-tw") || lower.hasPrefix("zh-hk") { return .zhHant }
+        if lower.hasPrefix("ko") { return .ko }
+        if lower.hasPrefix("es") { return .es }
+        if lower.hasPrefix("fr") { return .fr }
+        if lower.hasPrefix("de") { return .de }
+        if lower.hasPrefix("pt-br") || lower == "pt" { return .ptBR }
+        if lower.hasPrefix("it") { return .it }
+        if lower.hasPrefix("th") { return .th }
+        if lower.hasPrefix("id") { return .id }
+        if lower.hasPrefix("vi") { return .vi }
         return .en
     }
     static var defaultLanguage: AppLanguage {
@@ -879,393 +1068,629 @@ enum AppLanguage: String, CaseIterable, Identifiable {
 // MARK: - ローカライズ文字列
 enum L {
     static var lang: AppLanguage { AppLanguage.current }
-    static var isEn: Bool { lang == .en }
+    static var isEn: Bool { lang != .ja }
+    static var prefersLatinTypography: Bool { lang.usesLatinTypography }
+
+    private static func t(
+        ja: String,
+        en: String,
+        _ extras: [AppLanguage: String] = [:]
+    ) -> String {
+        if let translated = extras[lang] {
+            return translated
+        }
+        return lang == .ja ? ja : en
+    }
 
     // ── 共通ボタン ──
-    static var next: String { isEn ? "Next" : "次へ" }
-    static var cancel: String { isEn ? "Cancel" : "キャンセル" }
-    static var save: String { isEn ? "Save" : "保存" }
-    static var delete: String { isEn ? "Delete" : "削除" }
-    static var close: String { isEn ? "Close" : "閉じる" }
+    static var next: String { t(ja: "次へ", en: "Next", [.zhHans: "下一步", .zhHant: "下一步", .ko: "다음", .es: "Siguiente", .fr: "Suivant", .de: "Weiter", .ptBR: "Avançar", .it: "Avanti", .th: "ถัดไป", .id: "Lanjut", .vi: "Tiếp theo"]) }
+    static var cancel: String { t(ja: "キャンセル", en: "Cancel", [.zhHans: "取消", .zhHant: "取消", .ko: "취소", .es: "Cancelar", .fr: "Annuler", .de: "Abbrechen", .ptBR: "Cancelar", .it: "Annulla", .th: "ยกเลิก", .id: "Batal", .vi: "Hủy"]) }
+    static var save: String { t(ja: "保存", en: "Save", [.zhHans: "保存", .zhHant: "儲存", .ko: "저장", .es: "Guardar", .fr: "Enregistrer", .de: "Speichern", .ptBR: "Salvar", .it: "Salva", .th: "บันทึก", .id: "Simpan", .vi: "Lưu"]) }
+    static var delete: String { t(ja: "削除", en: "Delete", [.zhHans: "删除", .zhHant: "刪除", .ko: "삭제", .es: "Eliminar", .fr: "Supprimer", .de: "Löschen", .ptBR: "Excluir", .it: "Elimina", .th: "ลบ", .id: "Hapus", .vi: "Xóa"]) }
+    static var close: String { t(ja: "閉じる", en: "Close", [.zhHans: "关闭", .zhHant: "關閉", .ko: "닫기", .es: "Cerrar", .fr: "Fermer", .de: "Schließen", .ptBR: "Fechar", .it: "Chiudi", .th: "ปิด", .id: "Tutup", .vi: "Đóng"]) }
     static var ok: String { "OK" }
-    static var remove: String { isEn ? "Remove" : "解除" }
-    static var retry: String { isEn ? "Retry" : "再試行" }
-    static var search: String { isEn ? "Search" : "検索" }
-    static var edit: String { isEn ? "Edit" : "編集" }
-    static var block: String { isEn ? "Block" : "ブロック" }
+    static var remove: String { t(ja: "解除", en: "Remove", [.zhHans: "移除", .zhHant: "移除", .ko: "해제", .es: "Quitar", .fr: "Retirer", .de: "Entfernen", .ptBR: "Remover", .it: "Rimuovi", .th: "เอาออก", .id: "Hapus", .vi: "Gỡ"]) }
+    static var retry: String { t(ja: "再試行", en: "Retry", [.zhHans: "重试", .zhHant: "重試", .ko: "다시 시도", .es: "Reintentar", .fr: "Réessayer", .de: "Erneut versuchen", .ptBR: "Tentar novamente", .it: "Riprova", .th: "ลองอีกครั้ง", .id: "Coba lagi", .vi: "Thử lại"]) }
+    static var search: String { t(ja: "検索", en: "Search", [.zhHans: "搜索", .zhHant: "搜尋", .ko: "검색", .es: "Buscar", .fr: "Rechercher", .de: "Suchen", .ptBR: "Buscar", .it: "Cerca", .th: "ค้นหา", .id: "Cari", .vi: "Tìm kiếm"]) }
+    static var edit: String { t(ja: "編集", en: "Edit", [.zhHans: "编辑", .zhHant: "編輯", .ko: "편집", .es: "Editar", .fr: "Modifier", .de: "Bearbeiten", .ptBR: "Editar", .it: "Modifica", .th: "แก้ไข", .id: "Edit", .vi: "Chỉnh sửa"]) }
+    static var block: String { t(ja: "ブロック", en: "Block", [.zhHans: "屏蔽", .zhHant: "封鎖", .ko: "차단", .es: "Bloquear", .fr: "Bloquer", .de: "Blockieren", .ptBR: "Bloquear", .it: "Blocca", .th: "บล็อก", .id: "Blokir", .vi: "Chặn"]) }
 
     // ── ロック画面 ──
-    static var enterPasscode: String { isEn ? "Enter Passcode" : "パスコードを入力" }
+    static var enterPasscode: String { t(ja: "パスコードを入力", en: "Enter Passcode", [.zhHans: "输入密码", .zhHant: "輸入密碼", .ko: "암호 입력", .es: "Ingresa el código", .fr: "Entrez le code", .de: "Code eingeben", .ptBR: "Digite o código", .it: "Inserisci il codice", .th: "ป้อนรหัสผ่าน", .id: "Masukkan kode sandi", .vi: "Nhập mã khóa"]) }
 
     // ── 投稿画面 ──
-    static var postPlaceholder: String { isEn ? "Write what's on your mind..." : "いま考えていることを書いてみよう…" }
-    static var postButton: String { isEn ? "Whisper" : "つぶやく" }
-    static var hideKeyboard: String { isEn ? "Hide keyboard" : "キーボードをしまう" }
+    static var postPlaceholder: String { t(ja: "いま考えていることを書いてみよう…", en: "Write what's on your mind...", [.zhHans: "写下你此刻的想法…", .zhHant: "寫下你此刻的想法…", .ko: "지금 떠오른 생각을 적어보세요…", .es: "Escribe lo que tienes en mente...", .fr: "Écris ce que tu as en tête...", .de: "Schreib auf, was dir gerade durch den Kopf geht...", .ptBR: "Escreva o que está passando pela sua cabeça...", .it: "Scrivi quello che hai in mente...", .th: "เขียนสิ่งที่อยู่ในใจตอนนี้...", .id: "Tulis apa yang sedang kamu pikirkan...", .vi: "Viết điều đang ở trong tâm trí bạn..."]) }
+    static var postButton: String { t(ja: "つぶやく", en: "Whisper", [.zhHans: "轻声写下", .zhHant: "輕聲寫下", .ko: "속삭이기", .es: "Susurrar", .fr: "Murmurer", .de: "Flüstern", .ptBR: "Sussurrar", .it: "Sussurra", .th: "กระซิบ", .id: "Berbisik", .vi: "Thì thầm"]) }
+    static var hideKeyboard: String { t(ja: "キーボードをしまう", en: "Hide keyboard", [.zhHans: "收起键盘", .zhHant: "收起鍵盤", .ko: "키보드 숨기기", .es: "Ocultar teclado", .fr: "Masquer le clavier", .de: "Tastatur ausblenden", .ptBR: "Ocultar teclado", .it: "Nascondi tastiera", .th: "ซ่อนคีย์บอร์ด", .id: "Sembunyikan keyboard", .vi: "Ẩn bàn phím"]) }
 
     // ── 設定メニュー ──
-    static var settingsTitle: String { isEn ? "Settings" : "設定 / SETUP" }
-    static var appFeatures: String { isEn ? "App Features" : "アプリの機能" }
-    static var language: String { isEn ? "Language" : "言語" }
-    static var languageSubtitle: String { isEn ? "Switch display language" : "表示言語の切り替え" }
-    static var languageDescription: String { isEn ? "Changes the display language of the app." : "アプリの表示言語を変更します。" }
-    static var sound: String { isEn ? "Sound" : "サウンド" }
-    static var soundSubtitle: String { isEn ? "BGM / SFX volume & mute" : "BGM / 効果音の音量・ミュート" }
-    static var bgmVolume: String { isEn ? "BGM Volume" : "BGM 音量" }
-    static var sfxVolume: String { isEn ? "SFX Volume" : "効果音 音量" }
-    static var message: String { isEn ? "Message" : "メッセージ" }
-    static var messageSubtitle: String { isEn ? "Speed & type sound" : "速度とタイプ音の高さ" }
-    static var messageSpeed: String { isEn ? "Message Speed" : "メッセージ速度" }
-    static var messageSpeedInstantNote: String { isEn ? "\"Instant\" displays full text at once without SFX." : "「即時」は効果音なしで全文を一瞬で表示します。" }
-    static var typeSoundPitch: String { isEn ? "Type Sound Pitch" : "タイプ音の高さ" }
-    static var typeSoundPitchNote: String { isEn ? "Choose your preferred click feel." : "低／高から好みのクリック感を選べます。" }
-    static var displaySettings: String { isEn ? "Display" : "表示設定" }
-    static var displaySettingsSubtitle: String { isEn ? "Adjust bubbles on screen" : "画面上のバブル数を調整" }
-    static var maxBubbleCount: String { isEn ? "Max Bubble Count" : "バブル最大表示数" }
-    static var maxBubbleCountFree: String { isEn ? "You can freely change the number of bubbles" : "バブルの個数を自由に変更できます" }
-    static var maxBubbleCountPremium: String { isEn ? "A premium plan is required to change the bubble count." : "バブルの表示数を変更するには、プレミアムプランへの登録が必要です。" }
-    static var bubblePeek: String { isEn ? "Bubble Peek (10 chars)" : "バブルチラ見え（10文字）" }
-    static var bubblePeekNote: String { isEn ? "Show the first 10 characters inside bubbles." : "バブル内に冒頭10文字を表示します。" }
-    static var profanityFilterEnable: String { isEn ? "Enable profanity filter" : "暴言・汚言フィルターを有効にする" }
-    static var profanityFilterNote: String { isEn ? "When ON, posts with offensive language are hidden." : "ONにすると、不快な言葉を含む投稿が非表示になります" }
-    static var profanityFilterPremium: String { isEn ? "A premium plan is required to enable the profanity filter." : "暴言・汚言フィルターを有効にするには、プレミアムプランへの登録が必要です。" }
+    static var settingsTitle: String { t(ja: "設定 / SETUP", en: "Settings", [.zhHans: "设置", .zhHant: "設定", .ko: "설정", .es: "Ajustes", .fr: "Réglages", .de: "Einstellungen", .ptBR: "Configurações", .it: "Impostazioni", .th: "ตั้งค่า", .id: "Pengaturan", .vi: "Cài đặt"]) }
+    static var appFeatures: String { t(ja: "アプリの機能", en: "App Features", [.zhHans: "应用功能", .zhHant: "App 功能", .ko: "앱 기능", .es: "Funciones de la app", .fr: "Fonctionnalités", .de: "App-Funktionen", .ptBR: "Recursos do app", .it: "Funzioni dell'app", .th: "ฟีเจอร์ของแอป", .id: "Fitur aplikasi", .vi: "Tính năng ứng dụng"]) }
+    static var language: String { t(ja: "言語", en: "Language", [.zhHans: "语言", .zhHant: "語言", .ko: "언어", .es: "Idioma", .fr: "Langue", .de: "Sprache", .ptBR: "Idioma", .it: "Lingua", .th: "ภาษา", .id: "Bahasa", .vi: "Ngôn ngữ"]) }
+    static var languageSubtitle: String { t(ja: "表示言語の切り替え", en: "Switch display language", [.zhHans: "切换显示语言", .zhHant: "切換顯示語言", .ko: "표시 언어 변경", .es: "Cambiar idioma de la app", .fr: "Changer la langue affichée", .de: "Anzeigesprache wechseln", .ptBR: "Trocar o idioma exibido", .it: "Cambia lingua dell'app", .th: "เปลี่ยนภาษาที่แสดง", .id: "Ganti bahasa tampilan", .vi: "Đổi ngôn ngữ hiển thị"]) }
+    static var languageDescription: String { t(ja: "アプリの表示言語を変更します。", en: "Changes the display language of the app.", [.zhHans: "更改应用的显示语言。", .zhHant: "變更 App 的顯示語言。", .ko: "앱 표시 언어를 변경합니다.", .es: "Cambia el idioma de visualización de la app.", .fr: "Modifie la langue affichée dans l'app.", .de: "Ändert die Anzeigesprache der App.", .ptBR: "Altera o idioma exibido no app.", .it: "Cambia la lingua visualizzata nell'app.", .th: "เปลี่ยนภาษาที่แสดงในแอป", .id: "Mengubah bahasa tampilan aplikasi.", .vi: "Thay đổi ngôn ngữ hiển thị của ứng dụng."]) }
+    static var sound: String { t(ja: "サウンド", en: "Sound", [.zhHans: "声音", .zhHant: "聲音", .ko: "사운드", .es: "Sonido", .fr: "Son", .de: "Ton", .ptBR: "Som", .it: "Audio", .th: "เสียง", .id: "Suara", .vi: "Âm thanh"]) }
+    static var authInfoUnavailable: String { t(ja: "認証情報の取得に失敗しました。再度お試しください。", en: "Couldn't retrieve your sign-in information. Please try again.", [.zhHans: "无法获取登录信息，请重试。", .zhHant: "無法取得登入資訊，請重試。", .ko: "로그인 정보를 가져올 수 없습니다. 다시 시도해 주세요.", .es: "No se pudo obtener la información de inicio de sesión. Inténtalo de nuevo.", .fr: "Impossible de récupérer vos informations de connexion. Veuillez réessayer.", .de: "Anmeldeinformationen konnten nicht abgerufen werden. Bitte versuche es erneut.", .ptBR: "Não foi possível obter suas informações de login. Tente novamente.", .it: "Impossibile recuperare le informazioni di accesso. Riprova.", .th: "ไม่สามารถดึงข้อมูลการลงชื่อเข้าใช้ได้ กรุณาลองอีกครั้ง", .id: "Gagal mengambil informasi masuk. Silakan coba lagi.", .vi: "Không thể lấy thông tin đăng nhập. Vui lòng thử lại."]) }
+    static var signInFailedNetwork: String { t(ja: "サインインに失敗しました。ネットワーク接続を確認して再度お試しください。", en: "Sign-in failed. Check your network connection and try again.", [.zhHans: "登录失败。请检查网络连接后重试。", .zhHant: "登入失敗。請檢查網路連線後重試。", .ko: "로그인에 실패했습니다. 네트워크 연결을 확인하고 다시 시도해 주세요.", .es: "Error de inicio de sesión. Comprueba tu conexión y vuelve a intentarlo.", .fr: "Échec de la connexion. Vérifiez votre connexion réseau et réessayez.", .de: "Anmeldung fehlgeschlagen. Überprüfe deine Netzwerkverbindung und versuche es erneut.", .ptBR: "Falha no login. Verifique sua conexão e tente novamente.", .it: "Accesso non riuscito. Controlla la connessione di rete e riprova.", .th: "ลงชื่อเข้าใช้ไม่สำเร็จ กรุณาตรวจสอบการเชื่อมต่อเครือข่ายแล้วลองอีกครั้ง", .id: "Gagal masuk. Periksa koneksi jaringan dan coba lagi.", .vi: "Đăng nhập thất bại. Kiểm tra kết nối mạng và thử lại."]) }
+    static var cancelled: String { t(ja: "キャンセルされました", en: "Cancelled", [.zhHans: "已取消", .zhHant: "已取消", .ko: "취소되었습니다", .es: "Cancelado", .fr: "Annulé", .de: "Abgebrochen", .ptBR: "Cancelado", .it: "Annullato", .th: "ยกเลิกแล้ว", .id: "Dibatalkan", .vi: "Đã hủy"]) }
+    static var appleSignInFailed: String { t(ja: "Apple IDでのサインインに失敗しました。再度お試しください。", en: "Sign in with Apple failed. Please try again.", [.zhHans: "Apple登录失败，请重试。", .zhHant: "Apple登入失敗，請重試。", .ko: "Apple 로그인에 실패했습니다. 다시 시도해 주세요.", .es: "Error al iniciar sesión con Apple. Inténtalo de nuevo.", .fr: "La connexion avec Apple a échoué. Veuillez réessayer.", .de: "Anmeldung mit Apple fehlgeschlagen. Bitte versuche es erneut.", .ptBR: "Falha ao entrar com Apple. Tente novamente.", .it: "Accesso con Apple non riuscito. Riprova.", .th: "ลงชื่อเข้าใช้ด้วย Apple ไม่สำเร็จ กรุณาลองอีกครั้ง", .id: "Masuk dengan Apple gagal. Silakan coba lagi.", .vi: "Đăng nhập bằng Apple thất bại. Vui lòng thử lại."]) }
+    static var appleSignInFailedNetwork: String { t(ja: "Apple IDでのサインインに失敗しました。ネットワーク接続を確認して再度お試しください。", en: "Sign in with Apple failed. Check your network connection and try again.", [.zhHans: "Apple登录失败。请检查网络连接后重试。", .zhHant: "Apple登入失敗。請檢查網路連線後重試。", .ko: "Apple 로그인에 실패했습니다. 네트워크 연결을 확인하고 다시 시도해 주세요.", .es: "Error al iniciar sesión con Apple. Comprueba tu conexión y vuelve a intentarlo.", .fr: "La connexion avec Apple a échoué. Vérifiez votre connexion réseau et réessayez.", .de: "Anmeldung mit Apple fehlgeschlagen. Überprüfe deine Netzwerkverbindung und versuche es erneut.", .ptBR: "Falha ao entrar com Apple. Verifique sua conexão e tente novamente.", .it: "Accesso con Apple non riuscito. Controlla la connessione di rete e riprova.", .th: "ลงชื่อเข้าใช้ด้วย Apple ไม่สำเร็จ กรุณาตรวจสอบการเชื่อมต่อเครือข่ายแล้วลองอีกครั้ง", .id: "Masuk dengan Apple gagal. Periksa koneksi jaringan dan coba lagi.", .vi: "Đăng nhập bằng Apple thất bại. Kiểm tra kết nối mạng và thử lại."]) }
+    static var soundSubtitle: String { t(ja: "BGM / 効果音の音量・ミュート", en: "BGM / SFX volume & mute", [.zhHans: "BGM / 音效音量和静音", .zhHant: "BGM / 音效音量與靜音", .ko: "BGM / 효과음 볼륨 및 음소거", .es: "BGM / Volumen y silencio de efectos", .fr: "BGM / Volume et sourdine des effets", .de: "BGM / Lautstärke & Stummschaltung", .ptBR: "BGM / Volume e mudo de efeitos", .it: "BGM / Volume e silenzia effetti", .th: "BGM / ระดับเสียงเอฟเฟกต์และปิดเสียง", .id: "BGM / Volume & bisukan efek suara", .vi: "BGM / Âm lượng và tắt tiếng hiệu ứng"]) }
+    static var bgmVolume: String { t(ja: "BGM 音量", en: "BGM Volume", [.zhHans: "BGM 音量", .zhHant: "BGM 音量", .ko: "BGM 볼륨", .es: "Volumen BGM", .fr: "Volume BGM", .de: "BGM-Lautstärke", .ptBR: "Volume BGM", .it: "Volume BGM", .th: "ระดับเสียง BGM", .id: "Volume BGM", .vi: "Âm lượng BGM"]) }
+    static var sfxVolume: String { t(ja: "効果音 音量", en: "SFX Volume", [.zhHans: "音效音量", .zhHant: "音效音量", .ko: "효과음 볼륨", .es: "Volumen de efectos", .fr: "Volume des effets", .de: "Effekt-Lautstärke", .ptBR: "Volume de efeitos", .it: "Volume effetti", .th: "ระดับเสียงเอฟเฟกต์", .id: "Volume efek suara", .vi: "Âm lượng hiệu ứng"]) }
+    static var message: String { t(ja: "メッセージ", en: "Message", [.zhHans: "消息", .zhHant: "訊息", .ko: "메시지", .es: "Mensaje", .fr: "Message", .de: "Nachricht", .ptBR: "Mensagem", .it: "Messaggio", .th: "ข้อความ", .id: "Pesan", .vi: "Tin nhắn"]) }
+    static var messageSubtitle: String { t(ja: "速度とタイプ音の高さ", en: "Speed & type sound", [.zhHans: "速度与打字音", .zhHant: "速度與打字音", .ko: "속도 및 타이핑 소리", .es: "Velocidad y sonido de escritura", .fr: "Vitesse et son de frappe", .de: "Geschwindigkeit & Tippton", .ptBR: "Velocidade e som de digitação", .it: "Velocità e suono di digitazione", .th: "ความเร็วและเสียงพิมพ์", .id: "Kecepatan & suara ketik", .vi: "Tốc độ và âm thanh gõ"]) }
+    static var messageSpeed: String { t(ja: "メッセージ速度", en: "Message Speed", [.zhHans: "消息速度", .zhHant: "訊息速度", .ko: "메시지 속도", .es: "Velocidad del mensaje", .fr: "Vitesse du message", .de: "Nachrichtengeschwindigkeit", .ptBR: "Velocidade da mensagem", .it: "Velocità del messaggio", .th: "ความเร็วข้อความ", .id: "Kecepatan pesan", .vi: "Tốc độ tin nhắn"]) }
+    static var messageSpeedInstantNote: String { t(ja: "「即時」は効果音なしで全文を一瞬で表示します。", en: "Instant displays the full text at once without SFX.", [.zhHans: "“即时”模式无音效，一次显示全部文字。", .zhHant: "「即時」模式無音效，一次顯示全部文字。", .ko: "즉시는 효과음 없이 전체 텍스트를 한 번에 표시합니다.", .es: "Instantaneo muestra todo el texto de golpe sin efectos.", .fr: "Instantane affiche tout le texte d'un coup sans effet sonore.", .de: "Sofort zeigt den gesamten Text ohne Soundeffekte an.", .ptBR: "Instantaneo exibe o texto completo de uma vez sem efeitos.", .it: "Istantaneo mostra tutto il testo senza effetti sonori.", .th: "ทันทีจะแสดงข้อความทั้งหมดพร้อมกันโดยไม่มีเสียงเอฟเฟกต์", .id: "Instan menampilkan seluruh teks sekaligus tanpa efek suara.", .vi: "Tuc thi hien thi toan bo van ban ngay lap tuc khong co hieu ung am thanh."]) }
+    static var typeSoundPitch: String { t(ja: "タイプ音の高さ", en: "Type Sound Pitch", [.zhHans: "打字音高", .zhHant: "打字音高", .ko: "타이핑 소리 높낮이", .es: "Tono del sonido de escritura", .fr: "Hauteur du son de frappe", .de: "Tipptonhöhe", .ptBR: "Tom do som de digitação", .it: "Tono del suono di digitazione", .th: "ระดับเสียงพิมพ์", .id: "Nada suara ketik", .vi: "Cao độ âm thanh gõ"]) }
+    static var typeSoundPitchNote: String { t(ja: "低／高から好みのクリック感を選べます。", en: "Choose your preferred click feel.", [.zhHans: "从低音到高音选择你喜欢的点击感。", .zhHant: "從低音到高音選擇你喜歡的點擊感。", .ko: "낮음/높음에서 원하는 클릭감을 선택하세요.", .es: "Elige tu sensación de clic preferida.", .fr: "Choisissez votre sensation de clic préférée.", .de: "Wähle dein bevorzugtes Klickgefühl.", .ptBR: "Escolha a sensação de clique que preferir.", .it: "Scegli la sensazione di clic che preferisci.", .th: "เลือกความรู้สึกการคลิกที่คุณชอบ", .id: "Pilih rasa klik yang Anda suka.", .vi: "Chọn cảm giác nhấp mà bạn thích."]) }
+    static var displaySettings: String { t(ja: "表示設定", en: "Display", [.zhHans: "显示设置", .zhHant: "顯示設定", .ko: "디스플레이 설정", .es: "Pantalla", .fr: "Affichage", .de: "Anzeige", .ptBR: "Exibição", .it: "Schermo", .th: "การแสดงผล", .id: "Tampilan", .vi: "Hiển thị"]) }
+    static var displaySettingsSubtitle: String { t(ja: "画面上のバブル数を調整", en: "Adjust bubbles on screen", [.zhHans: "调整屏幕上的泡泡数量", .zhHant: "調整畫面上的泡泡數量", .ko: "화면의 버블 수 조절", .es: "Ajusta las burbujas en pantalla", .fr: "Ajuster les bulles à l'écran", .de: "Blasen auf dem Bildschirm anpassen", .ptBR: "Ajuste as bolhas na tela", .it: "Regola le bolle sullo schermo", .th: "ปรับจำนวนบับเบิลบนหน้าจอ", .id: "Atur gelembung di layar", .vi: "Điều chỉnh bong bóng trên màn hình"]) }
+    static var maxBubbleCount: String { t(ja: "バブル最大表示数", en: "Max Bubble Count", [.zhHans: "泡泡最大数量", .zhHant: "泡泡最大數量", .ko: "최대 버블 수", .es: "Máximo de burbujas", .fr: "Nombre max de bulles", .de: "Max. Blasenanzahl", .ptBR: "Máximo de bolhas", .it: "Numero massimo di bolle", .th: "จำนวนบับเบิลสูงสุด", .id: "Jumlah gelembung maks", .vi: "Số bong bóng tối đa"]) }
+    static var maxBubbleCountFree: String { t(ja: "バブルの個数を自由に変更できます", en: "You can freely change the number of bubbles", [.zhHans: "可以自由更改泡泡数量", .zhHant: "可以自由更改泡泡數量", .ko: "버블 수를 자유롭게 변경할 수 있습니다", .es: "Puedes cambiar libremente la cantidad de burbujas", .fr: "Vous pouvez modifier librement le nombre de bulles", .de: "Du kannst die Anzahl der Blasen frei ändern", .ptBR: "Você pode alterar livremente o número de bolhas", .it: "Puoi cambiare liberamente il numero di bolle", .th: "คุณสามารถเปลี่ยนจำนวนบับเบิลได้อย่างอิสระ", .id: "Anda dapat mengubah jumlah gelembung dengan bebas", .vi: "Bạn có thể thay đổi số lượng bong bóng tự do"]) }
+    static var maxBubbleCountPremium: String { t(ja: "バブルの表示数を変更するには、プレミアムプランへの登録が必要です。", en: "A premium plan is required to change the bubble count.", [.zhHans: "更改气泡显示数量需要订阅高级方案。", .zhHant: "更改泡泡顯示數量需要訂閱高級方案。", .ko: "버블 표시 수를 변경하려면 프리미엄 플랜이 필요합니다.", .es: "Se requiere un plan premium para cambiar la cantidad de burbujas.", .fr: "Un forfait premium est requis pour changer le nombre de bulles.", .de: "Zum Aendern der Blasenanzahl ist ein Premium-Plan erforderlich.", .ptBR: "E necessario um plano premium para alterar a quantidade de bolhas.", .it: "Per cambiare il numero di bolle e necessario un piano premium.", .th: "ต้องใช้แพลนพรีเมียมเพื่อเปลี่ยนจำนวนบับเบิล", .id: "Paket premium diperlukan untuk mengubah jumlah gelembung.", .vi: "Can goi premium de thay doi so luong bong bong."]) }
+    static var bubblePeek: String { t(ja: "バブルチラ見え（10文字）", en: "Bubble Peek (10 chars)", [.zhHans: "气泡预览（10字）", .zhHant: "泡泡預覽（10字）", .ko: "버블 미리보기(10자)", .es: "Vista previa de burbuja (10 caracteres)", .fr: "Apercu de bulle (10 caracteres)", .de: "Blasenvorschau (10 Zeichen)", .ptBR: "Previa da bolha (10 caracteres)", .it: "Anteprima bolla (10 caratteri)", .th: "แอบดูข้อความในบับเบิล (10 ตัวอักษร)", .id: "Pratinjau gelembung (10 karakter)", .vi: "Xem truoc bong bong (10 ky tu)"]) }
+    static var bubblePeekNote: String { t(ja: "バブル内に冒頭10文字を表示します。", en: "Show the first 10 characters inside bubbles.", [.zhHans: "在气泡中显示开头 10 个字符。", .zhHant: "在泡泡中顯示開頭 10 個字元。", .ko: "버블 안에 앞 10자를 표시합니다.", .es: "Muestra los primeros 10 caracteres dentro de la burbuja.", .fr: "Affiche les 10 premiers caracteres dans la bulle.", .de: "Zeigt die ersten 10 Zeichen in der Blase an.", .ptBR: "Mostra os 10 primeiros caracteres dentro da bolha.", .it: "Mostra i primi 10 caratteri all'interno della bolla.", .th: "แสดง 10 ตัวอักษรแรกภายในบับเบิล", .id: "Tampilkan 10 karakter pertama di dalam gelembung.", .vi: "Hien 10 ky tu dau tien ben trong bong bong."]) }
+    static var profanityFilterEnable: String { t(ja: "暴言・汚言フィルターを有効にする", en: "Enable profanity filter", [.zhHans: "启用不当词过滤", .zhHant: "啟用不當詞過濾", .ko: "비속어 필터 사용", .es: "Activar filtro de lenguaje ofensivo", .fr: "Activer le filtre anti-grossieretes", .de: "Schimpfwortfilter aktivieren", .ptBR: "Ativar filtro de palavroes", .it: "Attiva filtro volgarita", .th: "เปิดใช้ตัวกรองคำหยาบ", .id: "Aktifkan filter kata kasar", .vi: "Bat bo loc tu tuc"]) }
+    static var profanityFilterNote: String { t(ja: "ONにすると、不快な言葉を含む投稿が非表示になります", en: "When ON, posts with offensive language are hidden.", [.zhHans: "开启后，含有冒犯词语的投稿会被隐藏。", .zhHant: "開啟後，含有冒犯字詞的投稿會被隱藏。", .ko: "켜면 불쾌한 표현이 포함된 게시물이 숨겨집니다.", .es: "Al activarlo, se ocultaran las publicaciones con lenguaje ofensivo.", .fr: "Active, les publications contenant un langage offensant seront masquees.", .de: "Wenn aktiviert, werden Beitraege mit anstoessiger Sprache ausgeblendet.", .ptBR: "Quando ativado, postagens com linguagem ofensiva ficam ocultas.", .it: "Quando attivo, i post con linguaggio offensivo vengono nascosti.", .th: "เมื่อเปิด โพสต์ที่มีถ้อยคำไม่เหมาะสมจะถูกซ่อน", .id: "Saat aktif, postingan dengan bahasa ofensif akan disembunyikan.", .vi: "Khi bat, bai dang co ngon tu xuc pham se bi an."]) }
+    static var profanityFilterPremium: String { t(ja: "暴言・汚言フィルターを有効にするには、プレミアムプランへの登録が必要です。", en: "A premium plan is required to enable the profanity filter.", [.zhHans: "启用不当词过滤需要订阅高级方案。", .zhHant: "啟用不當詞過濾需要訂閱高級方案。", .ko: "비속어 필터를 사용하려면 프리미엄 플랜이 필요합니다.", .es: "Se requiere un plan premium para activar el filtro de lenguaje ofensivo.", .fr: "Un forfait premium est requis pour activer le filtre anti-grossieretes.", .de: "Zum Aktivieren des Schimpfwortfilters ist ein Premium-Plan erforderlich.", .ptBR: "E necessario um plano premium para ativar o filtro de palavroes.", .it: "Per attivare il filtro volgarita e necessario un piano premium.", .th: "ต้องใช้แพลนพรีเมียมเพื่อเปิดตัวกรองคำหยาบ", .id: "Paket premium diperlukan untuk mengaktifkan filter kata kasar.", .vi: "Can goi premium de bat bo loc tu tuc."]) }
 
     // ── セキュリティ ──
-    static var security: String { isEn ? "Security" : "セキュリティ" }
-    static var appLock: String { isEn ? "App Lock" : "アプリロック" }
-    static var appLockSubtitle: String { isEn ? "Protect with passcode" : "パスコードで保護" }
-    static var enableAppLock: String { isEn ? "Enable App Lock" : "アプリロックを有効化" }
-    static var changePassword: String { isEn ? "Change Passcode" : "パスワードを変更" }
+    static var security: String { t(ja: "セキュリティ", en: "Security", [.zhHans: "安全", .zhHant: "安全", .ko: "보안", .es: "Seguridad", .fr: "Securite", .de: "Sicherheit", .ptBR: "Seguranca", .it: "Sicurezza", .th: "ความปลอดภัย", .id: "Keamanan", .vi: "Bao mat"]) }
+    static var appLock: String { t(ja: "アプリロック", en: "App Lock", [.zhHans: "应用锁", .zhHant: "應用鎖", .ko: "앱 잠금", .es: "Bloqueo de app", .fr: "Verrouillage de l'app", .de: "App-Sperre", .ptBR: "Bloqueio do app", .it: "Blocco app", .th: "ล็อกแอป", .id: "Kunci aplikasi", .vi: "Khoa ung dung"]) }
+    static var appLockSubtitle: String { t(ja: "パスコードで保護", en: "Protect with passcode", [.zhHans: "用密码保护", .zhHant: "用密碼保護", .ko: "암호로 보호", .es: "Protegido con codigo", .fr: "Proteger avec un code", .de: "Mit Code schuetzen", .ptBR: "Proteja com senha", .it: "Proteggi con codice", .th: "ป้องกันด้วยรหัส", .id: "Lindungi dengan kode", .vi: "Bao ve bang ma khoa"]) }
+    static var enableAppLock: String { t(ja: "アプリロックを有効化", en: "Enable App Lock", [.zhHans: "启用应用锁", .zhHant: "啟用應用鎖", .ko: "앱 잠금 켜기", .es: "Activar bloqueo", .fr: "Activer le verrouillage", .de: "App-Sperre aktivieren", .ptBR: "Ativar bloqueio", .it: "Attiva blocco app", .th: "เปิดใช้การล็อกแอป", .id: "Aktifkan kunci aplikasi", .vi: "Bat khoa ung dung"]) }
+    static var changePassword: String { t(ja: "パスワードを変更", en: "Change Passcode", [.zhHans: "更改密码", .zhHant: "更改密碼", .ko: "암호 변경", .es: "Cambiar codigo", .fr: "Changer le code", .de: "Code aendern", .ptBR: "Alterar codigo", .it: "Cambia codice", .th: "เปลี่ยนรหัส", .id: "Ubah kode", .vi: "Doi ma khoa"]) }
 
     // ── データ ──
-    static var data: String { isEn ? "Data" : "データ" }
-    static var dataManagement: String { isEn ? "Data Management" : "データ管理" }
-    static var dataManagementSubtitle: String { isEn ? "Delete all memory & favorites" : "記憶・お気に入りの全削除" }
-    static var resetDiary: String { isEn ? "Reset All Memory" : "記憶をオールリセット" }
-    static var resetDiaryNote: String { isEn ? "Deletes all your posts and favorites. This cannot be undone." : "自分の投稿と「お気に入り」をすべて削除します。復元はできません。" }
-    static var accountTransfer: String { isEn ? "Account & Data Transfer" : "アカウント・データ引き継ぎ" }
-    static var accountTransferSubtitle: String { isEn ? "Linking status & device migration" : "連携状況と旧→新端末の移行" }
+    static var data: String { t(ja: "データ", en: "Data", [.zhHans: "数据", .zhHant: "資料", .ko: "데이터", .es: "Datos", .fr: "Donnees", .de: "Daten", .ptBR: "Dados", .it: "Dati", .th: "ข้อมูล", .id: "Data", .vi: "Du lieu"]) }
+    static var dataManagement: String { t(ja: "データ管理", en: "Data Management", [.zhHans: "数据管理", .zhHant: "資料管理", .ko: "데이터 관리", .es: "Gestion de datos", .fr: "Gestion des donnees", .de: "Datenverwaltung", .ptBR: "Gerenciamento de dados", .it: "Gestione dati", .th: "จัดการข้อมูล", .id: "Pengelolaan data", .vi: "Quan ly du lieu"]) }
+    static var dataManagementSubtitle: String { t(ja: "記憶・お気に入りの全削除", en: "Delete all memory & favorites", [.zhHans: "删除所有记忆与收藏", .zhHant: "刪除所有記憶與收藏", .ko: "기억과 즐겨찾기 전체 삭제", .es: "Eliminar todos los recuerdos y favoritos", .fr: "Supprimer toute la memoire et les favoris", .de: "Alle Erinnerungen und Favoriten loeschen", .ptBR: "Excluir toda a memoria e favoritos", .it: "Elimina tutti i ricordi e preferiti", .th: "ลบความทรงจำและรายการโปรดทั้งหมด", .id: "Hapus semua memori dan favorit", .vi: "Xoa toan bo ky uc va yeu thich"]) }
+    static var resetDiary: String { t(ja: "記憶をオールリセット", en: "Reset All Memory", [.zhHans: "重置所有记忆", .zhHant: "重置所有記憶", .ko: "기억 전체 초기화", .es: "Restablecer toda la memoria", .fr: "Reinitialiser toute la memoire", .de: "Alle Erinnerungen zuruecksetzen", .ptBR: "Redefinir toda a memoria", .it: "Reimposta tutta la memoria", .th: "รีเซ็ตความทรงจำทั้งหมด", .id: "Setel ulang semua memori", .vi: "Dat lai toan bo ky uc"]) }
+    static var resetDiaryNote: String { t(ja: "自分の投稿と「お気に入り」をすべて削除します。復元はできません。", en: "Deletes all your posts and favorites. This cannot be undone.", [.zhHans: "会删除你的所有投稿与收藏，且无法恢复。", .zhHant: "會刪除你的所有投稿與收藏，且無法恢復。", .ko: "내 게시물과 즐겨찾기가 모두 삭제되며 복구할 수 없습니다.", .es: "Elimina todas tus publicaciones y favoritos. No se puede deshacer.", .fr: "Supprime toutes vos publications et favoris. Cette action est irreversible.", .de: "Loescht alle deine Beitraege und Favoriten. Dies kann nicht rueckgaengig gemacht werden.", .ptBR: "Exclui todas as suas postagens e favoritos. Nao pode ser desfeito.", .it: "Elimina tutti i tuoi post e preferiti. L'azione non puo essere annullata.", .th: "ลบโพสต์และรายการโปรดทั้งหมดของคุณ และไม่สามารถกู้คืนได้", .id: "Menghapus semua postingan dan favorit Anda. Tindakan ini tidak dapat dibatalkan.", .vi: "Se xoa tat ca bai dang va yeu thich cua ban. Khong the hoan tac."]) }
+    static var accountTransfer: String { t(ja: "アカウント・データ引き継ぎ", en: "Account & Data Transfer", [.zhHans: "账号与数据转移", .zhHant: "帳號與資料轉移", .ko: "계정 및 데이터 이전", .es: "Transferencia de cuenta y datos", .fr: "Transfert de compte et donnees", .de: "Konto- und Datentransfer", .ptBR: "Transferencia de conta e dados", .it: "Trasferimento account e dati", .th: "ย้ายบัญชีและข้อมูล", .id: "Transfer akun & data", .vi: "Chuyen tai khoan va du lieu"]) }
+    static var accountTransferSubtitle: String { t(ja: "連携状況と旧→新端末の移行", en: "Linking status & device migration", [.zhHans: "查看绑定状态与旧设备到新设备的迁移", .zhHant: "查看綁定狀態與舊裝置到新裝置的移轉", .ko: "연동 상태와 기존 기기에서 새 기기로의 이전", .es: "Estado de vinculacion y migracion entre dispositivos", .fr: "Statut de liaison et migration vers un nouvel appareil", .de: "Verknuepfungsstatus und Geraeteumzug", .ptBR: "Status de vinculacao e migracao de dispositivo", .it: "Stato di collegamento e migrazione del dispositivo", .th: "สถานะการเชื่อมต่อและการย้ายจากเครื่องเก่าไปเครื่องใหม่", .id: "Status penautan & migrasi perangkat", .vi: "Trang thai lien ket va chuyen sang thiet bi moi"]) }
 
     // ── アプリについて ──
-    static var aboutApp: String { isEn ? "About App" : "アプリについて" }
-    static var appInfo: String { isEn ? "App Info" : "アプリ情報" }
-    static var appName: String { isEn ? "App Name" : "アプリ名" }
-    static var version: String { isEn ? "Version" : "バージョン" }
-    static var supportLinks: String { isEn ? "Support & Links" : "サポート & リンク" }
-    static var supportLinksSubtitle: String { isEn ? "Policy / Terms / Review / Contact" : "ポリシー / 規約 / レビュー / 連絡" }
-    static var privacyPolicy: String { isEn ? "Privacy Policy" : "プライバシーポリシー" }
-    static var termsOfUse: String { isEn ? "Terms of Use" : "利用規約" }
-    static var writeReview: String { isEn ? "Write a Review" : "レビューを書く" }
-    static var contactDeveloper: String { isEn ? "Contact Developer" : "開発者に連絡" }
-    static var reportInappropriate: String { isEn ? "Report Inappropriate Content" : "不適切なコンテンツを報告" }
-    static var developerContact: String { isEn ? "Developer Contact" : "開発者連絡先" }
-    static var emailContact: String { "メール: contact@appricot.jp" }
-    static var inappropriateContentNote: String { isEn ? "Inappropriate content will be handled within 24 hours." : "不適切なコンテンツは24時間以内に対応いたします" }
+    static var aboutApp: String { t(ja: "アプリについて", en: "About App", [.zhHans: "关于应用", .zhHant: "關於應用", .ko: "앱 정보", .es: "Acerca de la app", .fr: "A propos de l'app", .de: "Ueber die App", .ptBR: "Sobre o app", .it: "Informazioni app", .th: "เกี่ยวกับแอป", .id: "Tentang aplikasi", .vi: "Ve ung dung"]) }
+    static var appInfo: String { t(ja: "アプリ情報", en: "App Info", [.zhHans: "应用信息", .zhHant: "應用資訊", .ko: "앱 정보", .es: "Informacion de la app", .fr: "Infos de l'app", .de: "App-Info", .ptBR: "Informacoes do app", .it: "Info app", .th: "ข้อมูลแอป", .id: "Info aplikasi", .vi: "Thong tin ung dung"]) }
+    static var appName: String { t(ja: "アプリ名", en: "App Name", [.zhHans: "应用名称", .zhHant: "App 名稱", .ko: "앱 이름", .es: "Nombre de la app", .fr: "Nom de l'app", .de: "App-Name", .ptBR: "Nome do app", .it: "Nome app", .th: "ชื่อแอป", .id: "Nama aplikasi", .vi: "Ten ung dung"]) }
+    static var version: String { t(ja: "バージョン", en: "Version", [.zhHans: "版本", .zhHant: "版本", .ko: "버전", .es: "Version", .fr: "Version", .de: "Version", .ptBR: "Versao", .it: "Versione", .th: "เวอร์ชัน", .id: "Versi", .vi: "Phien ban"]) }
+    static var supportLinks: String { t(ja: "サポート & リンク", en: "Support & Links", [.zhHans: "支持与链接", .zhHant: "支援與連結", .ko: "지원 및 링크", .es: "Soporte y enlaces", .fr: "Support et liens", .de: "Support und Links", .ptBR: "Suporte e links", .it: "Supporto e link", .th: "ช่วยเหลือและลิงก์", .id: "Bantuan & tautan", .vi: "Ho tro va lien ket"]) }
+    static var supportLinksSubtitle: String { t(ja: "ポリシー / 規約 / レビュー / 連絡", en: "Policy / Terms / Review / Contact", [.zhHans: "政策 / 条款 / 评价 / 联系", .zhHant: "政策 / 條款 / 評價 / 聯絡", .ko: "정책 / 약관 / 리뷰 / 문의", .es: "Politica / Terminos / Resena / Contacto", .fr: "Politique / Conditions / Avis / Contact", .de: "Richtlinie / AGB / Bewertung / Kontakt", .ptBR: "Politica / Termos / Avaliacao / Contato", .it: "Policy / Termini / Recensione / Contatto", .th: "นโยบาย / ข้อกำหนด / รีวิว / ติดต่อ", .id: "Kebijakan / Ketentuan / Ulasan / Kontak", .vi: "Chinh sach / Dieu khoan / Danh gia / Lien he"]) }
+    static var privacyPolicy: String { t(ja: "プライバシーポリシー", en: "Privacy Policy", [.zhHans: "隐私政策", .zhHant: "隱私權政策", .ko: "개인정보 처리방침", .es: "Politica de privacidad", .fr: "Politique de confidentialite", .de: "Datenschutzrichtlinie", .ptBR: "Politica de privacidade", .it: "Informativa sulla privacy", .th: "นโยบายความเป็นส่วนตัว", .id: "Kebijakan privasi", .vi: "Chinh sach quyen rieng tu"]) }
+    static var termsOfUse: String { t(ja: "利用規約", en: "Terms of Use", [.zhHans: "使用条款", .zhHant: "使用條款", .ko: "이용 약관", .es: "Terminos de uso", .fr: "Conditions d'utilisation", .de: "Nutzungsbedingungen", .ptBR: "Termos de uso", .it: "Termini di utilizzo", .th: "ข้อกำหนดการใช้งาน", .id: "Ketentuan penggunaan", .vi: "Dieu khoan su dung"]) }
+    static var writeReview: String { t(ja: "レビューを書く", en: "Write a Review", [.zhHans: "撰写评价", .zhHant: "撰寫評價", .ko: "리뷰 작성", .es: "Escribir una resena", .fr: "Ecrire un avis", .de: "Bewertung schreiben", .ptBR: "Escrever avaliacao", .it: "Scrivi una recensione", .th: "เขียนรีวิว", .id: "Tulis ulasan", .vi: "Viet danh gia"]) }
+    static var contactDeveloper: String { t(ja: "開発者に連絡", en: "Contact Developer", [.zhHans: "联系开发者", .zhHant: "聯絡開發者", .ko: "개발자에게 문의", .es: "Contactar al desarrollador", .fr: "Contacter le developpeur", .de: "Entwickler kontaktieren", .ptBR: "Contatar desenvolvedor", .it: "Contatta lo sviluppatore", .th: "ติดต่อผู้พัฒนา", .id: "Hubungi pengembang", .vi: "Lien he nha phat trien"]) }
+    static var reportInappropriate: String { t(ja: "不適切なコンテンツを報告", en: "Report Inappropriate Content", [.zhHans: "举报不当内容", .zhHant: "檢舉不當內容", .ko: "부적절한 콘텐츠 신고", .es: "Reportar contenido inapropiado", .fr: "Signaler un contenu inapproprie", .de: "Unangemessene Inhalte melden", .ptBR: "Denunciar conteudo inadequado", .it: "Segnala contenuti inappropriati", .th: "รายงานเนื้อหาที่ไม่เหมาะสม", .id: "Laporkan konten tidak pantas", .vi: "Bao cao noi dung khong phu hop"]) }
+    static var developerContact: String { t(ja: "開発者連絡先", en: "Developer Contact", [.zhHans: "开发者联系方式", .zhHant: "開發者聯絡方式", .ko: "개발자 연락처", .es: "Contacto del desarrollador", .fr: "Contact du developpeur", .de: "Entwicklerkontakt", .ptBR: "Contato do desenvolvedor", .it: "Contatto sviluppatore", .th: "ช่องทางติดต่อผู้พัฒนา", .id: "Kontak pengembang", .vi: "Thong tin lien he nha phat trien"]) }
+    static var emailContact: String { t(ja: "メール: contact@appricot.jp", en: "Email: contact@appricot.jp", [.zhHans: "邮箱: contact@appricot.jp", .zhHant: "電子郵件: contact@appricot.jp", .ko: "이메일: contact@appricot.jp", .es: "Correo: contact@appricot.jp", .fr: "E-mail : contact@appricot.jp", .de: "E-Mail: contact@appricot.jp", .ptBR: "E-mail: contact@appricot.jp", .it: "Email: contact@appricot.jp", .th: "อีเมล: contact@appricot.jp", .id: "Email: contact@appricot.jp", .vi: "Email: contact@appricot.jp"]) }
+    static var inappropriateContentNote: String { t(ja: "不適切なコンテンツは24時間以内に対応いたします", en: "Inappropriate content will be handled within 24 hours.", [.zhHans: "不当内容会在 24 小时内处理。", .zhHant: "不當內容會在 24 小時內處理。", .ko: "부적절한 콘텐츠는 24시간 이내에 처리됩니다.", .es: "El contenido inapropiado se atendera en 24 horas.", .fr: "Le contenu inapproprie sera traite sous 24 heures.", .de: "Unangemessene Inhalte werden innerhalb von 24 Stunden bearbeitet.", .ptBR: "Conteudo inadequado sera tratado em ate 24 horas.", .it: "I contenuti inappropriati saranno gestiti entro 24 ore.", .th: "เนื้อหาที่ไม่เหมาะสมจะได้รับการจัดการภายใน 24 ชั่วโมง", .id: "Konten yang tidak pantas akan ditangani dalam 24 jam.", .vi: "Noi dung khong phu hop se duoc xu ly trong vong 24 gio."]) }
 
     // ── プレミアム ──
-    static var premiumFeature: String { isEn ? "Premium Feature" : "プレミアム機能" }
-    static var premiumPlan: String { isEn ? "Premium Plan" : "プレミアムプラン" }
-    static var premiumDescription: String { isEn ? "No ads, all backgrounds, custom tags, and extras" : "この居場所に、静かな彩りと、自分だけのタグを" }
-    static var viewPlan: String { isEn ? "View Plan" : "プランを見る" }
-    static var subscribe: String { isEn ? "Subscribe" : "登録する" }
-    static var premiumBgNote: String { isEn ? "A premium plan is required to use this background." : "こちらの背景に変更するには、プレミアムプランへの登録が必要です。" }
-    static var editPremiumNote: String { isEn ? "Subscribe to a premium plan to use the edit feature." : "編集機能を使うにはプレミアムプランに登録してください。" }
+    static var premiumFeature: String { t(ja: "プレミアム機能", en: "Premium Feature", [.zhHans: "高级功能", .zhHant: "高級功能", .ko: "프리미엄 기능", .es: "Funcion premium", .fr: "Fonction premium", .de: "Premium-Funktion", .ptBR: "Recurso premium", .it: "Funzione premium", .th: "ฟีเจอร์พรีเมียม", .id: "Fitur premium", .vi: "Tinh nang premium"]) }
+    static var premiumPlan: String { t(ja: "プレミアムプラン", en: "Premium Plan", [.zhHans: "高级方案", .zhHant: "高級方案", .ko: "프리미엄 플랜", .es: "Plan premium", .fr: "Forfait premium", .de: "Premium-Plan", .ptBR: "Plano premium", .it: "Piano premium", .th: "แพลนพรีเมียม", .id: "Paket premium", .vi: "Goi premium"]) }
+    static var premiumBadge: String { t(ja: "プレミアム", en: "PREMIUM", [.zhHans: "高级", .zhHant: "高級", .ko: "프리미엄", .es: "PREMIUM", .fr: "PREMIUM", .de: "PREMIUM", .ptBR: "PREMIUM", .it: "PREMIUM", .th: "พรีเมียม", .id: "PREMIUM", .vi: "PREMIUM"]) }
+    static var premiumDescription: String { t(ja: "この居場所に、静かな彩りを", en: "No ads, all backgrounds, custom tags, and extras", [.zhHans: "无广告、全部背景、自定义标签与更多内容", .zhHant: "無廣告、全部背景、自訂標籤與更多內容", .ko: "광고 없음, 모든 배경, 사용자 태그와 추가 기능", .es: "Sin anuncios, todos los fondos, etiquetas personalizadas y extras", .fr: "Sans pub, tous les fonds, tags perso et extras", .de: "Keine Werbung, alle Hintergruende, eigene Tags und Extras", .ptBR: "Sem anuncios, todos os fundos, tags personalizadas e extras", .it: "Niente pubblicita, tutti gli sfondi, tag personalizzati ed extra", .th: "ไม่มีโฆษณา ฉากหลังทั้งหมด แท็กส่วนตัว และฟีเจอร์เสริม", .id: "Tanpa iklan, semua latar, tag kustom, dan fitur tambahan", .vi: "Khong quang cao, mo khoa tat ca nen, the tuy chinh va nhieu hon"]) }
+    static var viewPlan: String { t(ja: "プランを見る", en: "View Plan", [.zhHans: "查看方案", .zhHant: "查看方案", .ko: "플랜 보기", .es: "Ver plan", .fr: "Voir l'offre", .de: "Plan ansehen", .ptBR: "Ver plano", .it: "Vedi piano", .th: "ดูแพลน", .id: "Lihat paket", .vi: "Xem goi"]) }
+    static var subscribe: String { t(ja: "登録する", en: "Subscribe", [.zhHans: "订阅", .zhHant: "訂閱", .ko: "구독하기", .es: "Suscribirse", .fr: "S'abonner", .de: "Abonnieren", .ptBR: "Assinar", .it: "Abbonati", .th: "สมัครสมาชิก", .id: "Berlangganan", .vi: "Dang ky"]) }
+    static var premiumBgNote: String { t(ja: "こちらの背景に変更するには、プレミアムプランへの登録が必要です。", en: "A premium plan is required to use this background.", [.zhHans: "使用这个背景需要订阅高级方案。", .zhHant: "使用這個背景需要訂閱高級方案。", .ko: "이 배경을 사용하려면 프리미엄 플랜이 필요합니다.", .es: "Se requiere un plan premium para usar este fondo.", .fr: "Un forfait premium est requis pour utiliser ce fond.", .de: "Fuer diesen Hintergrund ist ein Premium-Plan erforderlich.", .ptBR: "E necessario um plano premium para usar este fundo.", .it: "Per usare questo sfondo e necessario un piano premium.", .th: "ต้องใช้แพลนพรีเมียมเพื่อใช้ฉากหลังนี้", .id: "Paket premium diperlukan untuk menggunakan latar ini.", .vi: "Can goi premium de su dung nen nay."]) }
+    static var editPremiumNote: String { t(ja: "編集機能を使うにはプレミアムプランに登録してください。", en: "Subscribe to a premium plan to use the edit feature.", [.zhHans: "使用编辑功能需要订阅高级方案。", .zhHant: "使用編輯功能需要訂閱高級方案。", .ko: "편집 기능을 사용하려면 프리미엄 플랜이 필요합니다.", .es: "Suscribete al plan premium para usar la funcion de edicion.", .fr: "Abonnez-vous au forfait premium pour utiliser la modification.", .de: "Abonniere den Premium-Plan, um die Bearbeitungsfunktion zu nutzen.", .ptBR: "Assine o plano premium para usar o recurso de edicao.", .it: "Abbonati al piano premium per usare la funzione di modifica.", .th: "สมัครแพลนพรีเมียมเพื่อใช้ฟีเจอร์แก้ไข", .id: "Berlangganan paket premium untuk menggunakan fitur edit.", .vi: "Dang ky goi premium de dung tinh nang chinh sua."]) }
 
     // ── アラート / 確認 ──
-    static var confirm: String { isEn ? "Confirm" : "確認" }
-    static var cannotUndo: String { isEn ? "This action cannot be undone." : "この操作は元に戻せません。" }
-    static var removeLike: String { isEn ? "This will be removed from your favorites." : "お気に入りから外れます。" }
-    static var deleteConfirm: String { isEn ? "Are you sure you want to delete everything?" : "本当にすべて削除しますか？" }
-    static var deleteConfirmMessage: String { isEn ? "All your posts and favorites will be deleted. This cannot be undone." : "自分の投稿と、お気に入りの全件が削除されます。取り消しはできません。" }
-    static var deleteFailed: String { isEn ? "Deletion Failed" : "削除に失敗しました" }
-    static var notice: String { isEn ? "Notice" : "お知らせ" }
+    static var confirm: String { t(ja: "確認", en: "Confirm", [.zhHans: "确认", .zhHant: "確認", .ko: "확인", .es: "Confirmar", .fr: "Confirmer", .de: "Bestaetigen", .ptBR: "Confirmar", .it: "Conferma", .th: "ยืนยัน", .id: "Konfirmasi", .vi: "Xac nhan"]) }
+    static var cannotUndo: String { t(ja: "この操作は元に戻せません。", en: "This action cannot be undone.", [.zhHans: "此操作无法撤销。", .zhHant: "此操作無法復原。", .ko: "이 작업은 되돌릴 수 없습니다.", .es: "Esta accion no se puede deshacer.", .fr: "Cette action est irreversible.", .de: "Diese Aktion kann nicht rueckgaengig gemacht werden.", .ptBR: "Esta acao nao pode ser desfeita.", .it: "Questa azione non puo essere annullata.", .th: "การกระทำนี้ไม่สามารถย้อนกลับได้", .id: "Tindakan ini tidak dapat dibatalkan.", .vi: "Khong the hoan tac thao tac nay."]) }
+    static var removeLike: String { t(ja: "お気に入りから外れます。", en: "This will be removed from your favorites.", [.zhHans: "这将从你的收藏中移除。", .zhHant: "這將從你的收藏中移除。", .ko: "즐겨찾기에서 제거됩니다.", .es: "Se quitara de tus favoritos.", .fr: "Ceci sera retire de vos favoris.", .de: "Dies wird aus deinen Favoriten entfernt.", .ptBR: "Isso sera removido dos seus favoritos.", .it: "Verrà rimosso dai preferiti.", .th: "รายการนี้จะถูกลบออกจากรายการโปรด", .id: "Ini akan dihapus dari favorit Anda.", .vi: "Muc nay se bi xoa khoi yeu thich cua ban."]) }
+    static var deleteConfirm: String { t(ja: "本当にすべて削除しますか？", en: "Are you sure you want to delete everything?", [.zhHans: "确定要全部删除吗？", .zhHant: "確定要全部刪除嗎？", .ko: "정말 모두 삭제할까요?", .es: "Seguro que quieres eliminarlo todo?", .fr: "Voulez-vous vraiment tout supprimer ?", .de: "Moechtest du wirklich alles loeschen?", .ptBR: "Tem certeza de que deseja excluir tudo?", .it: "Vuoi davvero eliminare tutto?", .th: "คุณแน่ใจหรือว่าต้องการลบทั้งหมด", .id: "Yakin ingin menghapus semuanya?", .vi: "Ban co chac muon xoa tat ca khong?"]) }
+    static var deleteConfirmMessage: String { t(ja: "自分の投稿と、お気に入りの全件が削除されます。取り消しはできません。", en: "All your posts and favorites will be deleted. This cannot be undone.", [.zhHans: "你的所有投稿和收藏都会被删除，且无法撤销。", .zhHant: "你的所有投稿與收藏都會被刪除，且無法復原。", .ko: "내 게시물과 즐겨찾기가 모두 삭제되며 되돌릴 수 없습니다.", .es: "Se eliminaran todas tus publicaciones y favoritos. No se puede deshacer.", .fr: "Toutes vos publications et favoris seront supprimes. Cette action est irreversible.", .de: "Alle deine Beitraege und Favoriten werden geloescht. Dies kann nicht rueckgaengig gemacht werden.", .ptBR: "Todas as suas postagens e favoritos serao excluidos. Isso nao pode ser desfeito.", .it: "Tutti i tuoi post e preferiti verranno eliminati. L'azione non puo essere annullata.", .th: "โพสต์และรายการโปรดทั้งหมดของคุณจะถูกลบ และไม่สามารถย้อนกลับได้", .id: "Semua postingan dan favorit Anda akan dihapus. Tindakan ini tidak dapat dibatalkan.", .vi: "Tat ca bai dang va yeu thich cua ban se bi xoa. Khong the hoan tac."]) }
+    static var deleteFailed: String { t(ja: "削除に失敗しました", en: "Deletion Failed", [.zhHans: "删除失败", .zhHant: "刪除失敗", .ko: "삭제 실패", .es: "Error al eliminar", .fr: "Échec de la suppression", .de: "Löschen fehlgeschlagen", .ptBR: "Falha ao excluir", .it: "Eliminazione fallita", .th: "ลบไม่สำเร็จ", .id: "Gagal menghapus", .vi: "Xóa thất bại"]) }
+    static var notice: String { t(ja: "お知らせ", en: "Notice", [.zhHans: "通知", .zhHant: "通知", .ko: "알림", .es: "Aviso", .fr: "Avis", .de: "Hinweis", .ptBR: "Aviso", .it: "Avviso", .th: "แจ้งเตือน", .id: "Pemberitahuan", .vi: "Thong bao"]) }
 
     // ── 通報 ──
-    static var reportAccepted: String { isEn ? "Report Accepted" : "通報を受け付けました" }
-    static var reportAcceptedMessage: String { isEn ? "Thank you for your report. We will review the content within 24 hours and take appropriate action. The post has been hidden from your view." : "ご報告ありがとうございます。24時間以内に内容を確認し、適切に対応いたします。該当の投稿はあなたの画面から非表示になりました。" }
-    static var blockConfirm: String { isEn ? "Block this user?" : "ユーザーをブロックしますか？" }
-    static var blockConfirmMessage: String { isEn ? "All posts from this user will be hidden. You can unblock from settings." : "このユーザーの投稿はすべて非表示になります。ブロックは設定画面から解除できます。" }
-    static var reportTitle: String { isEn ? "Report" : "通報" }
-    static var selectReportReason: String { isEn ? "Select a reason for reporting" : "通報理由を選択してください" }
-    static var reportFooter: String { isEn ? "Reports will be reviewed within 24 hours. If a violation is confirmed, the content will be removed and the user may be suspended." : "通報内容は24時間以内に確認し、違反が確認された場合はコンテンツの削除およびユーザーの利用停止などの対応を行います。" }
+    static var reportAccepted: String { t(ja: "通報を受け付けました", en: "Report Accepted", [.zhHans: "举报已提交", .zhHant: "檢舉已送出", .ko: "신고가 접수되었습니다", .es: "Reporte enviado", .fr: "Signalement envoye", .de: "Meldung gesendet", .ptBR: "Denuncia recebida", .it: "Segnalazione inviata", .th: "รับรายงานแล้ว", .id: "Laporan diterima", .vi: "Da tiep nhan bao cao"]) }
+    static var reportAcceptedMessage: String { t(ja: "ご報告ありがとうございます。24時間以内に内容を確認し、適切に対応いたします。該当の投稿はあなたの画面から非表示になりました。", en: "Thank you for your report. We will review the content within 24 hours and take appropriate action. The post has been hidden from your view.", [.zhHans: "感谢你的举报。我们会在 24 小时内进行审核并妥善处理，该投稿已从你的画面中隐藏。", .zhHant: "感謝你的檢舉。我們會在 24 小時內進行審核並妥善處理，該投稿已從你的畫面中隱藏。", .ko: "신고해 주셔서 감사합니다. 24시간 이내에 검토 후 적절히 조치하겠습니다. 해당 게시물은 화면에서 숨겨졌습니다.", .es: "Gracias por tu reporte. Revisaremos el contenido en 24 horas y tomaremos las medidas necesarias. La publicacion ya se oculto de tu vista.", .fr: "Merci pour votre signalement. Nous examinerons le contenu sous 24 heures et prendrons les mesures appropriees. La publication a ete masquee de votre ecran.", .de: "Danke fuer deine Meldung. Wir pruefen den Inhalt innerhalb von 24 Stunden und reagieren entsprechend. Der Beitrag wurde fuer dich ausgeblendet.", .ptBR: "Obrigado pela denuncia. Vamos analisar o conteudo em ate 24 horas e tomar as medidas adequadas. A publicacao foi ocultada da sua tela.", .it: "Grazie per la segnalazione. Controlleremo il contenuto entro 24 ore e prenderemo i provvedimenti necessari. Il post e stato nascosto dalla tua schermata.", .th: "ขอบคุณสำหรับการรายงาน เราจะตรวจสอบภายใน 24 ชั่วโมงและดำเนินการอย่างเหมาะสม โพสต์นี้ถูกซ่อนจากหน้าจอของคุณแล้ว", .id: "Terima kasih atas laporan Anda. Kami akan meninjau konten dalam 24 jam dan mengambil tindakan yang sesuai. Postingan ini telah disembunyikan dari tampilan Anda.", .vi: "Cam on ban da bao cao. Chung toi se xem xet noi dung trong vong 24 gio va xu ly phu hop. Bai dang da duoc an khoi man hinh cua ban."]) }
+    static var blockConfirm: String { t(ja: "ユーザーをブロックしますか？", en: "Block this user?", [.zhHans: "要屏蔽这个用户吗？", .zhHant: "要封鎖這位使用者嗎？", .ko: "이 사용자를 차단할까요?", .es: "Bloquear a este usuario?", .fr: "Bloquer cet utilisateur ?", .de: "Diesen Nutzer blockieren?", .ptBR: "Bloquear este usuario?", .it: "Bloccare questo utente?", .th: "บล็อกผู้ใช้นี้หรือไม่", .id: "Blokir pengguna ini?", .vi: "Chan nguoi dung nay?"]) }
+    static var blockConfirmMessage: String { t(ja: "このユーザーの投稿はすべて非表示になります。ブロックは設定画面から解除できます。", en: "All posts from this user will be hidden. You can unblock from settings.", [.zhHans: "该用户的所有投稿都会被隐藏，之后可在设置中解除屏蔽。", .zhHant: "這位使用者的所有投稿都會被隱藏，之後可在設定中解除封鎖。", .ko: "이 사용자의 모든 게시물이 숨겨집니다. 차단은 설정에서 해제할 수 있습니다.", .es: "Todas las publicaciones de este usuario se ocultaran. Puedes desbloquearlo desde ajustes.", .fr: "Toutes les publications de cet utilisateur seront masquees. Vous pourrez le debloquer dans les reglages.", .de: "Alle Beitraege dieses Nutzers werden ausgeblendet. Du kannst die Blockierung in den Einstellungen aufheben.", .ptBR: "Todas as publicacoes deste usuario serao ocultadas. Voce pode desbloquear nas configuracoes.", .it: "Tutti i post di questo utente verranno nascosti. Potrai sbloccarlo dalle impostazioni.", .th: "โพสต์ทั้งหมดของผู้ใช้นี้จะถูกซ่อน และสามารถปลดบล็อกจากหน้าตั้งค่าได้", .id: "Semua postingan dari pengguna ini akan disembunyikan. Anda dapat membuka blokir dari pengaturan.", .vi: "Tat ca bai dang cua nguoi dung nay se bi an. Ban co the bo chan trong cai dat."]) }
+    static var reportTitle: String { t(ja: "通報", en: "Report", [.zhHans: "举报", .zhHant: "檢舉", .ko: "신고", .es: "Reportar", .fr: "Signaler", .de: "Melden", .ptBR: "Denunciar", .it: "Segnala", .th: "รายงาน", .id: "Laporkan", .vi: "Bao cao"]) }
+    static var selectReportReason: String { t(ja: "通報理由を選択してください", en: "Select a reason for reporting", [.zhHans: "请选择举报原因", .zhHant: "請選擇檢舉原因", .ko: "신고 사유를 선택해 주세요", .es: "Selecciona un motivo del reporte", .fr: "Selectionnez une raison du signalement", .de: "Waehle einen Meldegrund", .ptBR: "Selecione um motivo para a denuncia", .it: "Seleziona un motivo della segnalazione", .th: "เลือกเหตุผลในการรายงาน", .id: "Pilih alasan pelaporan", .vi: "Chon ly do bao cao"]) }
+    static var reportFooter: String { t(ja: "通報内容は24時間以内に確認し、違反が確認された場合はコンテンツの削除およびユーザーの利用停止などの対応を行います。", en: "Reports will be reviewed within 24 hours. If a violation is confirmed, the content will be removed and the user may be suspended.", [.zhHans: "举报内容会在 24 小时内审核，如确认违规，将删除内容并可能暂停该用户。", .zhHant: "檢舉內容會在 24 小時內審核，如確認違規，將刪除內容並可能暫停該使用者。", .ko: "신고 내용은 24시간 이내에 검토되며, 위반이 확인되면 콘텐츠 삭제 및 이용 정지 등의 조치가 이루어질 수 있습니다.", .es: "Los reportes se revisaran en 24 horas. Si se confirma una infraccion, el contenido se eliminara y el usuario podria ser suspendido.", .fr: "Les signalements seront examines sous 24 heures. En cas d'infraction confirmee, le contenu sera supprime et l'utilisateur pourra etre suspendu.", .de: "Meldungen werden innerhalb von 24 Stunden geprueft. Bei bestaetigtem Verstoss wird der Inhalt entfernt und der Nutzer kann gesperrt werden.", .ptBR: "As denuncias serao analisadas em ate 24 horas. Se a violacao for confirmada, o conteudo sera removido e o usuario podera ser suspenso.", .it: "Le segnalazioni saranno esaminate entro 24 ore. Se viene confermata una violazione, il contenuto verra rimosso e l'utente potra essere sospeso.", .th: "รายงานจะได้รับการตรวจสอบภายใน 24 ชั่วโมง หากพบการละเมิด จะลบเนื้อหาและอาจระงับการใช้งานของผู้ใช้", .id: "Laporan akan ditinjau dalam 24 jam. Jika pelanggaran dikonfirmasi, konten akan dihapus dan pengguna dapat ditangguhkan.", .vi: "Bao cao se duoc xem xet trong vong 24 gio. Neu xac nhan co vi pham, noi dung se bi xoa va nguoi dung co the bi dinh chi."]) }
 
     // ── 通報理由 ──
     static var reportReasons: [String] {
-        isEn ? ["Spam / Advertising", "Abusive / Harassment", "Inappropriate Content", "Impersonation", "Other"]
-              : ["スパム・広告", "暴言・誹謗中傷", "不適切なコンテンツ", "なりすまし", "その他"]
+        switch lang {
+        case .ja:
+            return ["スパム・広告", "暴言・誹謗中傷", "不適切なコンテンツ", "なりすまし", "その他"]
+        case .zhHans:
+            return ["垃圾信息 / 广告", "辱骂 / 骚扰", "不当内容", "冒充他人", "其他"]
+        case .zhHant:
+            return ["垃圾訊息 / 廣告", "辱罵 / 騷擾", "不當內容", "冒充他人", "其他"]
+        case .ko:
+            return ["스팸 / 광고", "폭언 / 괴롭힘", "부적절한 콘텐츠", "사칭", "기타"]
+        case .es:
+            return ["Spam / Publicidad", "Abuso / Acoso", "Contenido inapropiado", "Suplantacion", "Otro"]
+        case .fr:
+            return ["Spam / Publicite", "Abus / Harcelement", "Contenu inapproprie", "Usurpation d'identite", "Autre"]
+        case .de:
+            return ["Spam / Werbung", "Beleidigung / Belaestigung", "Unangemessene Inhalte", "Identitaetsmissbrauch", "Sonstiges"]
+        case .ptBR:
+            return ["Spam / Publicidade", "Abuso / Assedio", "Conteudo inadequado", "Falsidade ideologica", "Outro"]
+        case .it:
+            return ["Spam / Pubblicita", "Abusi / Molestie", "Contenuto inappropriato", "Impersonificazione", "Altro"]
+        case .th:
+            return ["สแปม / โฆษณา", "คำด่า / การคุกคาม", "เนื้อหาไม่เหมาะสม", "สวมรอยผู้อื่น", "อื่น ๆ"]
+        case .id:
+            return ["Spam / Iklan", "Ucapan kasar / Pelecehan", "Konten tidak pantas", "Penyamaran", "Lainnya"]
+        case .vi:
+            return ["Spam / Quang cao", "Xuc pham / Quay roi", "Noi dung khong phu hop", "Mao danh", "Khac"]
+        case .en:
+            return ["Spam / Advertising", "Abusive / Harassment", "Inappropriate Content", "Impersonation", "Other"]
+        }
     }
 
     // ── バブルメニュー ──
-    static var me: String { isEn ? "Me" : "自分" }
-    static var unlike: String { isEn ? "Remove Favorite" : "お気に入り解除" }
-    static var report: String { isEn ? "Report" : "通報する" }
-    static var blockUser: String { isEn ? "Block this user" : "このユーザーをブロック" }
-    static var hideThisPost: String { isEn ? "Hide this whisper" : "この投稿を非表示" }
+    static var me: String { t(ja: "自分", en: "Me", [.zhHans: "我", .zhHant: "我", .ko: "나", .es: "Yo", .fr: "Moi", .de: "Ich", .ptBR: "Eu", .it: "Io", .th: "ฉัน", .id: "Saya", .vi: "Toi"]) }
+    static var unlike: String { t(ja: "お気に入り解除", en: "Remove Favorite", [.zhHans: "取消收藏", .zhHant: "取消收藏", .ko: "즐겨찾기 해제", .es: "Quitar de favoritos", .fr: "Retirer des favoris", .de: "Aus Favoriten entfernen", .ptBR: "Remover dos favoritos", .it: "Rimuovi dai preferiti", .th: "ลบออกจากรายการโปรด", .id: "Hapus dari favorit", .vi: "Bo yeu thich"]) }
+    static var report: String { t(ja: "通報する", en: "Report", [.zhHans: "举报", .zhHant: "檢舉", .ko: "신고하기", .es: "Reportar", .fr: "Signaler", .de: "Melden", .ptBR: "Denunciar", .it: "Segnala", .th: "รายงาน", .id: "Laporkan", .vi: "Bao cao"]) }
+    static var blockUser: String { t(ja: "このユーザーをブロック", en: "Block this user", [.zhHans: "屏蔽此用户", .zhHant: "封鎖這位使用者", .ko: "이 사용자 차단", .es: "Bloquear a este usuario", .fr: "Bloquer cet utilisateur", .de: "Diesen Nutzer blockieren", .ptBR: "Bloquear este usuario", .it: "Blocca questo utente", .th: "บล็อกผู้ใช้นี้", .id: "Blokir pengguna ini", .vi: "Chan nguoi dung nay"]) }
+    static var hideThisPost: String { t(ja: "この投稿を非表示", en: "Hide this whisper", [.zhHans: "隐藏这条轻语", .zhHant: "隱藏這則輕語", .ko: "이 속삭임 숨기기", .es: "Ocultar este susurro", .fr: "Masquer ce murmure", .de: "Dieses Fluestern ausblenden", .ptBR: "Ocultar este sussurro", .it: "Nascondi questo sussurro", .th: "ซ่อนข้อความนี้", .id: "Sembunyikan bisikan ini", .vi: "An loi thi tham nay"]) }
 
     // ── 日記フィルター ──
-    static var filterAll: String { isEn ? "All" : "すべて" }
-    static var filterLiked: String { isEn ? "Favorites" : "お気に入り" }
-    static var filterMine: String { isEn ? "Mine" : "自分" }
-    static var filterMorning: String { isEn ? "Morning" : "朝" }
-    static var filterDaytime: String { isEn ? "Day" : "昼" }
-    static var filterEvening: String { isEn ? "Evening" : "夕方" }
-    static var filterNight: String { isEn ? "Night" : "夜" }
-    static var filterStatus: String { isEn ? "Trace" : "軌跡" }
-    static var filterVillager: String { isEn ? "Villager" : "村人" }
-    static var myPosts: String { isEn ? "My Whispers" : "自分の投稿" }
-    static var givenLikes: String { isEn ? "Favorites" : "お気に入り数" }
+    static var filterAll: String { t(ja: "すべて", en: "All", [.zhHans: "全部", .zhHant: "全部", .ko: "전체", .es: "Todo", .fr: "Tout", .de: "Alle", .ptBR: "Tudo", .it: "Tutto", .th: "ทั้งหมด", .id: "Semua", .vi: "Tat ca"]) }
+    static var filterLiked: String { t(ja: "お気に入り", en: "Favorites", [.zhHans: "收藏", .zhHant: "收藏", .ko: "즐겨찾기", .es: "Favoritos", .fr: "Favoris", .de: "Favoriten", .ptBR: "Favoritos", .it: "Preferiti", .th: "รายการโปรด", .id: "Favorit", .vi: "Yeu thich"]) }
+    static var filterMine: String { t(ja: "自分", en: "Mine", [.zhHans: "我的", .zhHant: "我的", .ko: "내 글", .es: "Mio", .fr: "Moi", .de: "Meine", .ptBR: "Meus", .it: "Miei", .th: "ของฉัน", .id: "Milik saya", .vi: "Cua toi"]) }
+    static var filterMorning: String { t(ja: "朝", en: "Morning", [.zhHans: "早晨", .zhHant: "早晨", .ko: "아침", .es: "Manana", .fr: "Matin", .de: "Morgen", .ptBR: "Manha", .it: "Mattina", .th: "เช้า", .id: "Pagi", .vi: "Sang"]) }
+    static var filterDaytime: String { t(ja: "昼", en: "Day", [.zhHans: "白天", .zhHant: "白天", .ko: "낮", .es: "Dia", .fr: "Jour", .de: "Tag", .ptBR: "Dia", .it: "Giorno", .th: "กลางวัน", .id: "Siang", .vi: "Ngay"]) }
+    static var filterEvening: String { t(ja: "夕方", en: "Evening", [.zhHans: "傍晚", .zhHant: "傍晚", .ko: "저녁", .es: "Tarde", .fr: "Soir", .de: "Abend", .ptBR: "Entardecer", .it: "Sera", .th: "เย็น", .id: "Sore", .vi: "Chieu"]) }
+    static var filterNight: String { t(ja: "夜", en: "Night", [.zhHans: "夜晚", .zhHant: "夜晚", .ko: "밤", .es: "Noche", .fr: "Nuit", .de: "Nacht", .ptBR: "Noite", .it: "Notte", .th: "กลางคืน", .id: "Malam", .vi: "Dem"]) }
+    static var filterStatus: String { t(ja: "軌跡", en: "Trace", [.zhHans: "轨迹", .zhHant: "軌跡", .ko: "기록", .es: "Rastro", .fr: "Trace", .de: "Spur", .ptBR: "Trilha", .it: "Traccia", .th: "ร่องรอย", .id: "Jejak", .vi: "Dau vet"]) }
+    static var filterVillager: String { t(ja: "村人", en: "Villager", [.zhHans: "村民", .zhHant: "村民", .ko: "마을 사람", .es: "Aldeano", .fr: "Villageois", .de: "Dorfbewohner", .ptBR: "Morador", .it: "Abitante", .th: "ชาวบ้าน", .id: "Penduduk", .vi: "Dan lang"]) }
+    static var myPosts: String { t(ja: "自分の投稿", en: "My Whispers", [.zhHans: "我的轻语", .zhHant: "我的輕語", .ko: "내 속삭임", .es: "Mis susurros", .fr: "Mes murmures", .de: "Meine Fluester", .ptBR: "Meus sussurros", .it: "I miei sussurri", .th: "เสียงกระซิบของฉัน", .id: "Bisikanku", .vi: "Loi thi tham cua toi"]) }
+    static var givenLikes: String { t(ja: "お気に入り数", en: "Favorites", [.zhHans: "收藏数", .zhHant: "收藏數", .ko: "즐겨찾기 수", .es: "Favoritos", .fr: "Favoris", .de: "Favoriten", .ptBR: "Favoritos", .it: "Preferiti", .th: "จำนวนรายการโปรด", .id: "Favorit", .vi: "So luot yeu thich"]) }
 
     // ── 日記 / 村人 ──
-    static var villagerWords: String { isEn ? "Villager's Words" : "村人からの一言" }
-    static var noPostToday: String { isEn ? "You haven't posted anything today. If you have a thought, put it in a bubble and let it flow." : "今日はまだつぶやいていないようだね。何か思ったことがあったら、泡に乗せて流してごらん。" }
-    static var failedToLoad: String { isEn ? "Failed to load" : "読み込めませんでした" }
+    static var villagerWords: String { t(ja: "村人からの一言", en: "Villager's Words", [.zhHans: "村民的一句话", .zhHant: "村民的一句話", .ko: "마을 사람의 한마디", .es: "Palabras del aldeano", .fr: "Les mots du villageois", .de: "Worte eines Dorfbewohners", .ptBR: "Palavras do morador", .it: "Le parole dell'abitante", .th: "ถ้อยคำจากชาวบ้าน", .id: "Kata-kata penduduk", .vi: "Loi nhan cua dan lang"]) }
+    static var noPostToday: String { t(ja: "今日はまだつぶやいていないようだね。何か思ったことがあったら、泡に乗せて流してごらん。", en: "You haven't posted anything today. If you have a thought, put it in a bubble and let it flow.", [.zhHans: "今天你似乎还没有发过轻语。如果有什么想法，就把它放进泡泡里让它漂走吧。", .zhHant: "今天你似乎還沒有發過輕語。如果有什麼想法，就把它放進泡泡裡讓它漂走吧。", .ko: "오늘은 아직 속삭임을 남기지 않았네요. 떠오른 생각이 있다면 버블에 담아 흘려보세요.", .es: "Parece que aun no has publicado nada hoy. Si tienes un pensamiento, ponlo en una burbuja y dejalo fluir.", .fr: "Vous n'avez encore rien publie aujourd'hui. Si une pensee vous vient, mettez-la dans une bulle et laissez-la deriver.", .de: "Du hast heute noch nichts gepostet. Wenn dir etwas durch den Kopf geht, leg es in eine Blase und lass es treiben.", .ptBR: "Parece que voce ainda nao publicou nada hoje. Se tiver algum pensamento, coloque-o em uma bolha e deixe fluir.", .it: "Sembra che oggi tu non abbia ancora pubblicato nulla. Se ti viene in mente qualcosa, mettilo in una bolla e lascialo andare.", .th: "วันนี้ดูเหมือนคุณยังไม่ได้โพสต์อะไรเลย ถ้ามีอะไรผุดขึ้นมา ก็ใส่มันลงในบับเบิลแล้วปล่อยให้ลอยไป", .id: "Sepertinya kamu belum memposting apa pun hari ini. Jika ada sesuatu di pikiranmu, masukkan ke gelembung dan biarkan mengalir.", .vi: "Hinh nhu hom nay ban van chua dang gi ca. Neu co dieu gi do thoang qua, hay dat no vao mot bong bong va de no troi di."]) }
+    static var failedToLoad: String { t(ja: "読み込めませんでした", en: "Failed to load", [.zhHans: "加载失败", .zhHant: "載入失敗", .ko: "불러오지 못했습니다", .es: "No se pudo cargar", .fr: "Chargement impossible", .de: "Laden fehlgeschlagen", .ptBR: "Falha ao carregar", .it: "Caricamento non riuscito", .th: "โหลดไม่สำเร็จ", .id: "Gagal memuat", .vi: "Tai khong thanh cong"]) }
 
     // ── アカウント ──
-    static var appleLinked: String { isEn ? "Apple Linked" : "Apple連携済み" }
-    static var notLinked: String { isEn ? "Not Linked" : "未連携" }
-    static var transferNote: String { isEn ? "Sign in with the same Apple ID on another device to transfer your data." : "別の端末でも同じApple IDでサインインすると、データが引き継がれます" }
-    static var signOut: String { isEn ? "Sign Out" : "サインアウト" }
-    static var signedOut: String { isEn ? "Signed out successfully" : "サインアウトしました" }
-    static var appleSignInNote: String { isEn ? "Sign in with Apple to transfer data when changing devices." : "Appleでサインインすると、機種変更時にデータを引き継げます" }
+    static var appleLinked: String { t(ja: "Apple連携済み", en: "Apple Linked", [.zhHans: "已连接 Apple", .zhHant: "已連接 Apple", .ko: "Apple 연동됨", .es: "Apple vinculado", .fr: "Apple lie", .de: "Apple verknuepft", .ptBR: "Apple vinculado", .it: "Apple collegato", .th: "เชื่อมต่อ Apple แล้ว", .id: "Apple tertaut", .vi: "Da lien ket Apple"]) }
+    static var notLinked: String { t(ja: "未連携", en: "Not Linked", [.zhHans: "未连接", .zhHant: "未連接", .ko: "연동 안 됨", .es: "Sin vincular", .fr: "Non lie", .de: "Nicht verknuepft", .ptBR: "Nao vinculado", .it: "Non collegato", .th: "ยังไม่เชื่อมต่อ", .id: "Belum tertaut", .vi: "Chua lien ket"]) }
+    static var transferNote: String { t(ja: "別の端末でも同じApple IDでサインインすると、データが引き継がれます", en: "Sign in with the same Apple ID on another device to transfer your data.", [.zhHans: "在其他设备上使用同一个 Apple ID 登录即可继承数据。", .zhHant: "在其他裝置上使用同一個 Apple ID 登入即可移轉資料。", .ko: "다른 기기에서도 같은 Apple ID로 로그인하면 데이터를 이어받을 수 있습니다.", .es: "Inicia sesion con el mismo Apple ID en otro dispositivo para transferir tus datos.", .fr: "Connectez-vous avec le meme identifiant Apple sur un autre appareil pour transferer vos donnees.", .de: "Melde dich auf einem anderen Geraet mit derselben Apple-ID an, um deine Daten zu uebertragen.", .ptBR: "Entre com o mesmo Apple ID em outro dispositivo para transferir seus dados.", .it: "Accedi con lo stesso Apple ID su un altro dispositivo per trasferire i dati.", .th: "ลงชื่อเข้าใช้ด้วย Apple ID เดิมบนอุปกรณ์อื่นเพื่อย้ายข้อมูล", .id: "Masuk dengan Apple ID yang sama di perangkat lain untuk memindahkan data Anda.", .vi: "Dang nhap bang cung Apple ID tren thiet bi khac de chuyen du lieu cua ban."]) }
+    static var signOut: String { t(ja: "サインアウト", en: "Sign Out", [.zhHans: "退出登录", .zhHant: "登出", .ko: "로그아웃", .es: "Cerrar sesion", .fr: "Se deconnecter", .de: "Abmelden", .ptBR: "Sair", .it: "Esci", .th: "ออกจากระบบ", .id: "Keluar", .vi: "Dang xuat"]) }
+    static var signedOut: String { t(ja: "サインアウトしました", en: "Signed out successfully", [.zhHans: "已成功退出登录", .zhHant: "已成功登出", .ko: "로그아웃되었습니다", .es: "Sesion cerrada correctamente", .fr: "Deconnexion reussie", .de: "Erfolgreich abgemeldet", .ptBR: "Sessao encerrada com sucesso", .it: "Disconnessione avvenuta", .th: "ออกจากระบบแล้ว", .id: "Berhasil keluar", .vi: "Da dang xuat thanh cong"]) }
+    static var appleSignInNote: String { t(ja: "Appleでサインインすると、機種変更時にデータを引き継げます", en: "Sign in with Apple to transfer data when changing devices.", [.zhHans: "使用 Apple 登录后，可在更换设备时继承数据。", .zhHant: "使用 Apple 登入後，可在更換裝置時移轉資料。", .ko: "Apple로 로그인하면 기기 변경 시 데이터를 이어받을 수 있습니다.", .es: "Inicia sesion con Apple para transferir tus datos al cambiar de dispositivo.", .fr: "Connectez-vous avec Apple pour transferer vos donnees lors d'un changement d'appareil.", .de: "Melde dich mit Apple an, um deine Daten beim Geraetewechsel zu uebertragen.", .ptBR: "Entre com a Apple para transferir seus dados ao trocar de dispositivo.", .it: "Accedi con Apple per trasferire i tuoi dati quando cambi dispositivo.", .th: "ลงชื่อเข้าใช้ด้วย Apple เพื่อย้ายข้อมูลเมื่อเปลี่ยนอุปกรณ์", .id: "Masuk dengan Apple untuk memindahkan data saat berganti perangkat.", .vi: "Dang nhap bang Apple de chuyen du lieu khi doi thiet bi."]) }
     static func appleLinkComplete(count: Int) -> String {
-        isEn ? "Apple link complete!\n\(count) items transferred." : "Apple連携完了！\n\(count)件のデータを引き継ぎました"
+        switch lang {
+        case .ja: return "Apple連携完了！\n\(count)件のデータを引き継ぎました"
+        case .zhHans: return "Apple 连接完成！\n已转移 \(count) 条数据"
+        case .zhHant: return "Apple 連接完成！\n已移轉 \(count) 筆資料"
+        case .ko: return "Apple 연동 완료!\n\(count)개의 데이터를 옮겼습니다"
+        case .es: return "Vinculacion con Apple completada\n\(count) elementos transferidos"
+        case .fr: return "Lien Apple termine\n\(count) elements transferes"
+        case .de: return "Apple-Verknuepfung abgeschlossen\n\(count) Elemente uebertragen"
+        case .ptBR: return "Vinculacao com Apple concluida\n\(count) itens transferidos"
+        case .it: return "Collegamento Apple completato\n\(count) elementi trasferiti"
+        case .th: return "เชื่อมต่อ Apple สำเร็จ\nย้ายข้อมูลแล้ว \(count) รายการ"
+        case .id: return "Tautan Apple selesai\n\(count) item telah dipindahkan"
+        case .vi: return "Lien ket Apple hoan tat\nDa chuyen \(count) muc du lieu"
+        case .en: return "Apple link complete!\n\(count) items transferred."
+        }
     }
 
     // ── 利用規約画面 ──
-    static var tapBubbleTitle: String { isEn ? "Bubbles drifting here\nare someone's whisper" : "漂うバブルは\n誰かのつぶやき" }
-    static var tapBubbleSubtitle: String { isEn ? "Tap a bubble to peek at someone else's whisper." : "気になる泡をタップして他人のつぶやきを覗くこともできます。" }
-    static var writeThoughtsTitle: String { isEn ? "Share what came to mind" : "自分の思ったことを\nつぶやく" }
-    static var writeThoughtsSubtitle: String { isEn ? "Even a short line is enough." : "一言でも大丈夫です" }
-    static var welcomeBubbleTitle: String { isEn ? "Welcome to\nWhisper Bubble" : "ようこそ、\nつぶやきバブルへ" }
-    static var welcomeBubbleSubtitle: String { isEn ? "A place where fleeting thoughts drift softly." : "ふと思ったことを、やわらかく流せる場所です" }
-    static var welcomeBubbleNote: String { isEn ? "No replies, no pressure, just small words floating by." : "返信も会話もありません。\nただ、小さな言葉が静かに漂います" }
-    static var welcomeFeatureRead: String { isEn ? "Read drifting whispers" : "流れてくる言葉を読む" }
-    static var welcomeFeatureWrite: String { isEn ? "Drop your own thought" : "自分の気持ちもそっと流す" }
-    static var welcomeFeatureCalm: String { isEn ? "Stay in a calm space" : "静かな空気のまま過ごせる" }
-    static var termsAgreementTitle: String { isEn ? "Terms of Use Agreement" : "利用規約への同意" }
-    static var termsConfirmNote: String { isEn ? "Please confirm the following before use" : "ご利用前に以下をご確認ください" }
-    static var bulletInappropriate: String { isEn ? "Inappropriate content and abusive language are prohibited" : "不適切なコンテンツや暴言は禁止です" }
-    static var bulletViolation: String { isEn ? "Violating content may be removed" : "違反コンテンツは削除される場合があります" }
-    static var bulletWidget: String { isEn ? "Widget is available: add it from Home Screen customization." : "ウィジェット対応です。ホーム画面のカスタマイズから追加できます。" }
-    static var readTerms: String { isEn ? "Terms of Use" : "利用規約" }
-    static var readPrivacy: String { isEn ? "Privacy Policy" : "プライバシーポリシー" }
-    static var agreeTerms: String { isEn ? "I agree to the Terms of Use and Privacy Policy" : "利用規約とプライバシーポリシーに同意します" }
-    static var agreeAndStart: String { isEn ? "Agree and Start" : "同意して始める" }
-    static var beginButton: String { isEn ? "Begin" : "はじめる" }
-    static var noReplyNote: String { isEn ? "No replies or conversations — just quiet whispers." : "返信も会話もない、静かな場所" }
+    static var tapBubbleTitle: String { t(ja: "漂うバブルは\n誰かのつぶやき", en: "Bubbles drifting here\nare someone's whisper", [.zhHans: "漂浮的气泡里\n装着某个人的轻语", .zhHant: "漂浮的泡泡裡\n裝著某個人的輕語", .ko: "떠다니는 버블은\n누군가의 속삭임", .es: "Las burbujas que flotan aqui\nson susurros de alguien", .fr: "Les bulles qui derivent ici\nsont les murmures de quelqu'un", .de: "Die treibenden Blasen hier\nsind das Fluestern von jemandem", .ptBR: "As bolhas que flutuam aqui\nsao sussurros de alguem", .it: "Le bolle che fluttuano qui\nsono i sussurri di qualcuno", .th: "บับเบิลที่ลอยอยู่ตรงนี้\nคือเสียงกระซิบของใครบางคน", .id: "Gelembung yang mengapung di sini\nadalah bisikan seseorang", .vi: "Nhung bong bong dang troi o day\nla loi thi tham cua ai do"]) }
+    static var tapBubbleSubtitle: String { t(ja: "気になる泡をタップして他人のつぶやきを覗くこともできます。", en: "Tap a bubble to peek at someone else's whisper.", [.zhHans: "点一下在意的气泡，就能看看别人的轻语。", .zhHant: "點一下在意的泡泡，就能看看別人的輕語。", .ko: "궁금한 버블을 탭해 다른 사람의 속삭임을 볼 수 있어요.", .es: "Toca una burbuja para echar un vistazo al susurro de otra persona.", .fr: "Touchez une bulle pour apercevoir le murmure de quelqu'un d'autre.", .de: "Tippe auf eine Blase, um das Fluestern einer anderen Person zu sehen.", .ptBR: "Toque em uma bolha para espiar o sussurro de outra pessoa.", .it: "Tocca una bolla per sbirciare il sussurro di qualcun altro.", .th: "แตะบับเบิลที่สนใจเพื่อแอบดูข้อความของคนอื่นได้", .id: "Ketuk gelembung untuk mengintip bisikan orang lain.", .vi: "Cham vao bong bong de len xem loi thi tham cua nguoi khac."]) }
+    static var writeThoughtsTitle: String { t(ja: "自分の思ったことを\nつぶやく", en: "Share what came to mind", [.zhHans: "把想到的事\n轻轻写下来", .zhHant: "把想到的事\n輕輕寫下來", .ko: "떠오른 생각을\n속삭이듯 남기기", .es: "Comparte lo que te vino a la mente", .fr: "Partage ce qui t'est venu a l'esprit", .de: "Teile, was dir in den Sinn kam", .ptBR: "Compartilhe o que veio a sua mente", .it: "Condividi cio che ti e venuto in mente", .th: "เขียนสิ่งที่อยู่ในใจ\nอย่างแผ่วเบา", .id: "Bagikan apa yang terlintas di pikiranmu", .vi: "Chia se dieu vua thoang qua trong dau ban"]) }
+    static var writeThoughtsSubtitle: String { t(ja: "一言でも大丈夫です", en: "Even a short line is enough.", [.zhHans: "只写一句也没关系。", .zhHant: "只寫一句也沒關係。", .ko: "짧은 한마디여도 괜찮아요.", .es: "Incluso una frase corta es suficiente.", .fr: "Meme une courte phrase suffit.", .de: "Auch ein kurzer Satz reicht aus.", .ptBR: "Ate uma frase curta ja basta.", .it: "Anche una sola frase va bene.", .th: "แค่ประโยคสั้น ๆ ก็เพียงพอ", .id: "Satu kalimat singkat saja sudah cukup.", .vi: "Chi can mot cau ngan cung du."]) }
+    static var welcomeBubbleTitle: String { t(ja: "ようこそ、\nつぶやきバブルへ", en: "Welcome to\nWhisper Bubble", [.zhHans: "欢迎来到\n轻语泡泡", .zhHant: "歡迎來到\n輕語泡泡", .ko: "어서 오세요,\n속삭임 버블에", .es: "Bienvenido a\nWhisper Bubble", .fr: "Bienvenue dans\nWhisper Bubble", .de: "Willkommen bei\nWhisper Bubble", .ptBR: "Bem-vindo ao\nWhisper Bubble", .it: "Benvenuto in\nWhisper Bubble", .th: "ยินดีต้อนรับสู่\nWhisper Bubble", .id: "Selamat datang di\nWhisper Bubble", .vi: "Chao mung den voi\nWhisper Bubble"]) }
+    static var welcomeBubbleSubtitle: String { t(ja: "ふと思ったことを、やわらかく流せる場所です", en: "A place where fleeting thoughts drift softly.", [.zhHans: "这里是一个能让转瞬即逝的念头温柔漂流的地方。", .zhHant: "這裡是一個能讓轉瞬即逝的念頭溫柔漂流的地方。", .ko: "스쳐 지나가는 생각을 부드럽게 흘려보낼 수 있는 곳입니다.", .es: "Un lugar donde los pensamientos pasajeros flotan suavemente.", .fr: "Un endroit ou les pensees furtives derivent en douceur.", .de: "Ein Ort, an dem flüchtige Gedanken sanft treiben koennen.", .ptBR: "Um lugar onde pensamentos passageiros flutuam suavemente.", .it: "Un luogo dove i pensieri fugaci scorrono con dolcezza.", .th: "ที่สำหรับปล่อยความคิดแวบผ่านให้ลอยไปอย่างนุ่มนวล", .id: "Tempat di mana pikiran singkat dapat mengalir dengan lembut.", .vi: "Noi nhung suy nghi thoang qua co the troi di mot cach nhe nhang."]) }
+    static var welcomeBubbleNote: String { t(ja: "返信も会話もありません。\nただ、小さな言葉が静かに漂います", en: "No replies, no pressure, just small words floating by.", [.zhHans: "没有回复，也没有压力。\n只有一句句小小的话语静静飘过。", .zhHant: "沒有回覆，也沒有壓力。\n只有一句句小小的話語靜靜飄過。", .ko: "답글도 대화도 없어요.\n그저 작은 말들이 조용히 떠다닐 뿐이에요.", .es: "Sin respuestas ni presion,\nsolo pequenas palabras flotando.", .fr: "Pas de reponses, pas de pression,\nseulement de petits mots qui flottent.", .de: "Keine Antworten, kein Druck,\nnur kleine Worte, die vorbeitreiben.", .ptBR: "Sem respostas, sem pressao,\napenas pequenas palavras flutuando.", .it: "Niente risposte, niente pressione,\nsolo piccole parole che scorrono.", .th: "ไม่มีการตอบกลับ ไม่มีความกดดัน\nมีเพียงถ้อยคำเล็ก ๆ ที่ลอยผ่านอย่างเงียบ ๆ", .id: "Tidak ada balasan, tidak ada tekanan,\nhanya kata-kata kecil yang melayang pelan.", .vi: "Khong co tra loi, khong co ap luc,\nchi co nhung cau chu nho troi qua nhe nhang."]) }
+    static var welcomeFeatureRead: String { t(ja: "流れてくる言葉を読む", en: "Read drifting whispers", [.zhHans: "读一读漂来的轻语", .zhHant: "讀一讀漂來的輕語", .ko: "흘러오는 속삭임 읽기", .es: "Leer susurros que flotan", .fr: "Lire les murmures qui derivent", .de: "Vorbeiziehende Fluester lesen", .ptBR: "Ler sussurros flutuando", .it: "Leggere sussurri che scorrono", .th: "อ่านข้อความที่ลอยผ่านมา", .id: "Membaca bisikan yang mengalir", .vi: "Doc nhung loi thi tham dang troi"]) }
+    static var welcomeFeatureWrite: String { t(ja: "自分の気持ちもそっと流す", en: "Drop your own thought", [.zhHans: "也把自己的心情轻轻放出去", .zhHant: "也把自己的心情輕輕放出去", .ko: "내 마음도 살짝 흘려보내기", .es: "Dejar ir tu propio pensamiento", .fr: "Laisser glisser sa propre pensee", .de: "Eigene Gedanken sanft treiben lassen", .ptBR: "Deixar seu proprio pensamento fluir", .it: "Lasciare andare il proprio pensiero", .th: "ปล่อยความรู้สึกของตัวเองออกไปเบา ๆ", .id: "Biarkan pikiranmu ikut mengalir", .vi: "De cho cam xuc cua minh troi di khe khe"]) }
+    static var welcomeFeatureCalm: String { t(ja: "静かな空気のまま過ごせる", en: "Stay in a calm space", [.zhHans: "停留在安静的空气里", .zhHant: "停留在安靜的空氣裡", .ko: "조용한 분위기 그대로 머물기", .es: "Quedarte en un espacio tranquilo", .fr: "Rester dans un espace calme", .de: "In einem ruhigen Raum bleiben", .ptBR: "Permanecer em um espaco calmo", .it: "Restare in uno spazio tranquillo", .th: "อยู่ในบรรยากาศที่สงบ", .id: "Tetap berada di ruang yang tenang", .vi: "O lai trong mot khong gian yen tinh"]) }
+    static var termsAgreementTitle: String { t(ja: "利用規約への同意", en: "Terms of Use Agreement", [.zhHans: "同意使用条款", .zhHant: "同意使用條款", .ko: "이용 약관 동의", .es: "Acuerdo de terminos de uso", .fr: "Accord sur les conditions d'utilisation", .de: "Zustimmung zu den Nutzungsbedingungen", .ptBR: "Concordancia com os termos de uso", .it: "Accordo sui termini di utilizzo", .th: "การยอมรับข้อกำหนดการใช้งาน", .id: "Persetujuan syarat penggunaan", .vi: "Dong y dieu khoan su dung"]) }
+    static var termsConfirmNote: String { t(ja: "ご利用前に以下をご確認ください", en: "Please confirm the following before use", [.zhHans: "使用前请先确认以下内容。", .zhHant: "使用前請先確認以下內容。", .ko: "이용 전에 아래 내용을 확인해 주세요.", .es: "Confirma lo siguiente antes de usar la app.", .fr: "Veuillez confirmer les points suivants avant utilisation.", .de: "Bitte bestaetige vor der Nutzung die folgenden Punkte.", .ptBR: "Confirme os itens abaixo antes de usar.", .it: "Conferma i seguenti punti prima dell'uso.", .th: "กรุณาตรวจสอบรายการต่อไปนี้ก่อนใช้งาน", .id: "Harap konfirmasi hal-hal berikut sebelum menggunakan.", .vi: "Vui long xac nhan nhung noi dung sau truoc khi su dung."]) }
+    static var bulletInappropriate: String { t(ja: "不適切なコンテンツや暴言は禁止です", en: "Inappropriate content and abusive language are prohibited", [.zhHans: "禁止不当内容和辱骂", .zhHant: "禁止不當內容和辱罵", .ko: "부적절한 콘텐츠와 욕설은 금지입니다", .es: "El contenido inapropiado y el lenguaje abusivo están prohibidos", .fr: "Les contenus inappropriés et le langage abusif sont interdits", .de: "Unangemessene Inhalte und beleidigende Sprache sind verboten", .ptBR: "Conteúdo impróprio e linguagem abusiva são proibidos", .it: "Contenuti inappropriati e linguaggio offensivo sono vietati", .th: "ห้ามโพสต์เนื้อหาไม่เหมาะสมและคำหยาบคาย", .id: "Konten tidak pantas dan bahasa kasar dilarang", .vi: "Nội dung không phù hợp và ngôn ngữ xúc phạm bị cấm"]) }
+    static var bulletViolation: String { t(ja: "違反コンテンツは削除される場合があります", en: "Violating content may be removed", [.zhHans: "违规内容可能会被删除", .zhHant: "違規內容可能會被刪除", .ko: "위반 콘텐츠는 삭제될 수 있습니다", .es: "El contenido que infrinja las normas puede ser eliminado", .fr: "Le contenu en infraction peut être supprimé", .de: "Verstößende Inhalte können entfernt werden", .ptBR: "Conteúdo que viole as regras pode ser removido", .it: "I contenuti in violazione possono essere rimossi", .th: "เนื้อหาที่ละเมิดกฎอาจถูกลบ", .id: "Konten yang melanggar aturan dapat dihapus", .vi: "Nội dung vi phạm có thể bị xóa"]) }
+    static var bulletWidget: String { t(ja: "ウィジェット対応です。ホーム画面のカスタマイズから追加できます。", en: "Widget is available: add it from Home Screen customization.", [.zhHans: "支持小组件，可在主屏幕自定义中添加。", .zhHant: "支援小工具，可從主畫面自訂中加入。", .ko: "위젯을 지원합니다. 홈 화면 사용자화에서 추가하세요.", .es: "Widget disponible: añádelo desde la personalización de la pantalla de inicio.", .fr: "Widget disponible : ajoutez-le depuis la personnalisation de l'écran d'accueil.", .de: "Widget verfügbar: Füge es über die Anpassung des Startbildschirms hinzu.", .ptBR: "Widget disponível: adicione-o pela personalização da tela inicial.", .it: "Widget disponibile: aggiungilo dalla personalizzazione della schermata Home.", .th: "รองรับวิดเจ็ต สามารถเพิ่มได้จากการปรับแต่งหน้าจอหลัก", .id: "Widget tersedia: tambahkan dari kustomisasi Layar Utama.", .vi: "Widget khả dụng: thêm từ tùy chỉnh Màn hình chính."]) }
+    static var readTerms: String { t(ja: "利用規約", en: "Terms of Use", [.zhHans: "使用条款", .zhHant: "使用條款", .ko: "이용 약관", .es: "Términos de uso", .fr: "Conditions d'utilisation", .de: "Nutzungsbedingungen", .ptBR: "Termos de uso", .it: "Termini di utilizzo", .th: "ข้อกำหนดการใช้งาน", .id: "Ketentuan penggunaan", .vi: "Điều khoản sử dụng"]) }
+    static var readPrivacy: String { t(ja: "プライバシーポリシー", en: "Privacy Policy", [.zhHans: "隐私政策", .zhHant: "隱私權政策", .ko: "개인정보 처리방침", .es: "Política de privacidad", .fr: "Politique de confidentialité", .de: "Datenschutzrichtlinie", .ptBR: "Política de privacidade", .it: "Informativa sulla privacy", .th: "นโยบายความเป็นส่วนตัว", .id: "Kebijakan privasi", .vi: "Chính sách quyền riêng tư"]) }
+    static var agreeTerms: String { t(ja: "利用規約とプライバシーポリシーに同意します", en: "I agree to the Terms of Use and Privacy Policy", [.zhHans: "我同意使用条款与隐私政策", .zhHant: "我同意使用條款與隱私權政策", .ko: "이용 약관 및 개인정보 처리방침에 동의합니다", .es: "Acepto los Términos de uso y la Política de privacidad", .fr: "J'accepte les Conditions d'utilisation et la Politique de confidentialité", .de: "Ich stimme den Nutzungsbedingungen und der Datenschutzrichtlinie zu", .ptBR: "Concordo com os Termos de uso e a Política de privacidade", .it: "Accetto i Termini di utilizzo e l'Informativa sulla privacy", .th: "ฉันยอมรับข้อกำหนดการใช้งานและนโยบายความเป็นส่วนตัว", .id: "Saya setuju dengan Ketentuan Penggunaan dan Kebijakan Privasi", .vi: "Tôi đồng ý với Điều khoản sử dụng và Chính sách quyền riêng tư"]) }
+    static var agreeAndStart: String { t(ja: "同意して始める", en: "Agree and Start", [.zhHans: "同意并开始", .zhHant: "同意並開始", .ko: "동의하고 시작하기", .es: "Aceptar y empezar", .fr: "Accepter et commencer", .de: "Zustimmen und starten", .ptBR: "Concordar e começar", .it: "Accetta e inizia", .th: "ยอมรับและเริ่มต้น", .id: "Setuju dan mulai", .vi: "Đồng ý và bắt đầu"]) }
+    static var beginButton: String { t(ja: "はじめる", en: "Begin", [.zhHans: "开始", .zhHant: "開始", .ko: "시작하기", .es: "Empezar", .fr: "Commencer", .de: "Starten", .ptBR: "Começar", .it: "Inizia", .th: "เริ่มต้น", .id: "Mulai", .vi: "Bắt đầu"]) }
+    static var noReplyNote: String { t(ja: "返信も会話もない、静かな場所", en: "No replies or conversations, just quiet whispers.", [.zhHans: "没有回复也没有对话，只有安静的轻语。", .zhHant: "沒有回覆也沒有對話，只有安靜的輕語。", .ko: "답글도 대화도 없이, 조용한 속삭임만 있는 곳.", .es: "Sin respuestas ni conversaciones, solo susurros tranquilos.", .fr: "Ni reponses ni conversations, seulement des murmures tranquilles.", .de: "Keine Antworten oder Gespräche, nur stille Flüstern.", .ptBR: "Sem respostas nem conversas, apenas sussurros tranquilos.", .it: "Niente risposte o conversazioni, solo sussurri silenziosi.", .th: "ไม่มีการตอบกลับหรือบทสนทนา มีเพียงเสียงกระซิบเงียบ ๆ", .id: "Tanpa balasan atau percakapan, hanya bisikan yang tenang.", .vi: "Không có trả lời hay trò chuyện, chỉ có những lời thì thầm yên tĩnh."]) }
 
     // ── Onboarding Feature Details ──
-    static var featureReadTitle: String { isEn ? "Read drifting whispers" : "流れてくる言葉を読む" }
-    static var featureReadDesc: String { isEn ? "Anonymous thoughts drift across the screen like bubbles in water. You can simply watch them float by, or pop one to save it." : "匿名のつぶやきが泡のように画面を漂います。\nただ眺めるだけでも、気になる泡をタップして\n記憶に残すこともできます。" }
-    static var featureWriteTitle: String { isEn ? "Drop your own thought" : "自分の気持ちもそっと流す" }
-    static var featureWriteDesc: String { isEn ? "Write whatever is on your mind and let it flow. No followers, no likes — just your quiet whisper joining the stream." : "今の気持ちを書いて、そっと流す。\nフォロワーも「いいね」もない。\nあなたの言葉がただ静かに漂うだけ。" }
-    static var featureMemoryTitle: String { isEn ? "Your bubbles live on" : "あなたの泡は記憶に残る" }
-    static var featureMemoryDesc: String { isEn ? "Every bubble you post or favorite from others is kept in your Memory page. Look back anytime — like flipping through a quiet diary only you can read." : "流した泡や、お気に入りの泡は\n「記憶」にそっと残ります。\nいつでも読み返せる、自分だけの静かな日記。" }
+    static var featureReadTitle: String { t(ja: "流れてくる言葉を読む", en: "Read drifting whispers", [.zhHans: "读漂来的轻语", .zhHant: "讀漂來的輕語", .ko: "흘러오는 속삭임 읽기", .es: "Leer susurros que fluyen", .fr: "Lire les murmures qui derivent", .de: "Treibende Fluester lesen", .ptBR: "Ler sussurros que passam", .it: "Leggere i sussurri che scorrono", .th: "อ่านข้อความที่ลอยมา", .id: "Membaca bisikan yang mengalir", .vi: "Doc nhung loi thi tham troi qua"]) }
+    static var featureReadDesc: String { t(ja: "匿名のつぶやきが泡のように画面を漂います。\nただ眺めるだけでも、気になる泡をタップして\n記憶に残すこともできます。", en: "Anonymous thoughts drift across the screen like bubbles in water. You can simply watch them float by, or pop one to save it.", [.zhHans: "匿名的轻语会像泡泡一样在画面中漂浮。\n你可以只是静静看着它们经过，\n也可以点开在意的泡泡，把它留在记忆里。", .zhHant: "匿名的輕語會像泡泡一樣在畫面中漂浮。\n你可以只是靜靜看著它們經過，\n也可以點開在意的泡泡，把它留在記憶裡。", .ko: "익명의 속삭임이 물속의 버블처럼 화면 위를 떠다닙니다.\n그저 바라보고 있어도 좋고,\n마음에 드는 버블을 눌러 기억에 남길 수도 있어요.", .es: "Pensamientos anonimos flotan por la pantalla como burbujas en el agua.\nPuedes limitate a observarlos pasar\nu tocar uno para guardarlo.", .fr: "Des pensees anonymes derivent a l'ecran comme des bulles dans l'eau.\nVous pouvez simplement les regarder passer\nou toucher une bulle pour la conserver.", .de: "Anonyme Gedanken treiben wie Blasen im Wasser ueber den Bildschirm.\nDu kannst ihnen einfach zusehen\noder eine interessante Blase antippen und behalten.", .ptBR: "Pensamentos anonimos flutuam pela tela como bolhas na agua.\nVoce pode apenas observa-los passar\nou tocar em uma bolha para guarda-la.", .it: "Pensieri anonimi scorrono sullo schermo come bolle nell'acqua.\nPuoi semplicemente guardarli passare\noppure toccare una bolla per conservarla.", .th: "ข้อความนิรนามจะลอยไปมาบนหน้าจอเหมือนบับเบิลในน้ำ\nคุณจะปล่อยให้มันลอยผ่านไปก็ได้\nหรือแตะบับเบิลที่สนใจเพื่อเก็บไว้ในความทรงจำก็ได้", .id: "Pikiran anonim mengalir di layar seperti gelembung di air.\nKamu bisa hanya menontonnya lewat\natau mengetuk satu gelembung untuk menyimpannya.", .vi: "Nhung suy nghi an danh troi tren man hinh nhu bong bong trong nuoc.\nBan co the chi ngoi nhin chung troi qua\nhoac cham vao mot bong bong de luu lai."]) }
+    static var featureWriteTitle: String { t(ja: "自分の気持ちもそっと流す", en: "Drop your own thought", [.zhHans: "也把自己的心情轻轻放出去", .zhHant: "也把自己的心情輕輕放出去", .ko: "내 마음도 살짝 흘려보내기", .es: "Dejar ir tu propio pensamiento", .fr: "Laisser glisser sa propre pensee", .de: "Eigene Gedanken treiben lassen", .ptBR: "Deixar seu proprio pensamento fluir", .it: "Lasciare andare il proprio pensiero", .th: "ปล่อยความรู้สึกของตัวเองออกไปเบา ๆ", .id: "Biarkan pikiranmu ikut mengalir", .vi: "De cho cam xuc cua minh troi di khe khe"]) }
+    static var featureWriteDesc: String { t(ja: "今の気持ちを書いて、そっと流す。\nフォロワーも「いいね」もない。\nあなたの言葉がただ静かに漂うだけ。", en: "Write whatever is on your mind and let it flow. No followers, no likes — just your quiet whisper joining the stream.", [.zhHans: "把现在的心情写下来，轻轻放出去。\n没有粉丝，也没有点赞。\n只有你的话语静静地漂浮着。", .zhHant: "把現在的心情寫下來，輕輕放出去。\n沒有粉絲，也沒有按讚。\n只有你的話語靜靜地漂浮著。", .ko: "지금의 마음을 적어 살짝 흘려보내세요.\n팔로워도, 좋아요도 없어요.\n당신의 말이 그저 조용히 떠다닐 뿐입니다.", .es: "Escribe lo que sientes ahora y dejalo fluir.\nNo hay seguidores ni me gusta.\nSolo tus palabras flotando en silencio.", .fr: "Ecrivez ce que vous ressentez et laissez-le glisser.\nPas d'abonnes, pas de likes.\nJuste vos mots qui derivent en silence.", .de: "Schreibe auf, was du gerade fuehlst, und lass es treiben.\nKeine Follower, keine Likes.\nNur deine Worte, die still vorbeiziehen.", .ptBR: "Escreva o que esta sentindo e deixe fluir.\nSem seguidores, sem curtidas.\nApenas suas palavras flutuando em silencio.", .it: "Scrivi cio che provi ora e lascialo scorrere.\nNiente follower, niente like.\nSolo le tue parole che fluttuano in silenzio.", .th: "เขียนความรู้สึกตอนนี้แล้วปล่อยให้ลอยออกไป\nไม่มีผู้ติดตาม ไม่มีไลก์\nมีเพียงถ้อยคำของคุณที่ลอยอย่างเงียบ ๆ", .id: "Tuliskan apa yang kamu rasakan sekarang lalu biarkan mengalir.\nTidak ada pengikut, tidak ada suka.\nHanya kata-katamu yang melayang tenang.", .vi: "Hay viet cam xuc luc nay va de no troi di.\nKhong co nguoi theo doi, khong co luot thich.\nChi co nhung cau chu cua ban lang le troi qua."]) }
+    static var featureMemoryTitle: String { t(ja: "あなたの泡は記憶に残る", en: "Your bubbles live on", [.zhHans: "你的泡泡会留在记忆里", .zhHant: "你的泡泡會留在記憶裡", .ko: "당신의 버블은 기억에 남아요", .es: "Tus burbujas permanecen", .fr: "Vos bulles restent en memoire", .de: "Deine Blasen bleiben erhalten", .ptBR: "Suas bolhas permanecem", .it: "Le tue bolle restano", .th: "บับเบิลของคุณจะยังคงอยู่ในความทรงจำ", .id: "Gelembungmu tetap tersimpan", .vi: "Nhung bong bong cua ban se con o lai"]) }
+    static var featureMemoryDesc: String { t(ja: "流した泡や、お気に入りの泡は\n「記憶」にそっと残ります。\nいつでも読み返せる、自分だけの静かな日記。", en: "Every bubble you post or favorite from others is kept in your Memory page. Look back anytime — like flipping through a quiet diary only you can read.", [.zhHans: "你发出的泡泡，或收藏的泡泡，\n都会静静留在“记忆”里。\n随时都能重读，就像一本只属于你的安静日记。", .zhHant: "你發出的泡泡，或收藏的泡泡，\n都會靜靜留在「記憶」裡。\n隨時都能重讀，就像一本只屬於你的安靜日記。", .ko: "내가 띄운 버블과 즐겨찾기한 버블은\n'기억'에 조용히 남습니다.\n언제든 다시 읽을 수 있는, 나만의 조용한 일기 같아요.", .es: "Las burbujas que publicas y las que marcas como favoritas\nse guardan en tu pagina Memory.\nPuedes volver a ellas cuando quieras, como un diario silencioso solo para ti.", .fr: "Les bulles que vous publiez et celles que vous mettez en favori\nrestent discretement dans votre page Memoire.\nVous pouvez les relire a tout moment, comme un journal intime et paisible.", .de: "Die Blasen, die du sendest oder als Favorit speicherst,\nbleiben still in deiner Memory-Seite erhalten.\nDu kannst jederzeit zu ihnen zurueckkehren, wie zu einem ruhigen Tagebuch nur fuer dich.", .ptBR: "As bolhas que voce publica e as favoritas de outras pessoas\nficam guardadas na sua pagina Memory.\nVolte a elas quando quiser, como um diario silencioso so seu.", .it: "Le bolle che pubblichi e quelle che aggiungi ai preferiti\nrestano nella tua pagina Memory.\nPuoi rileggerle quando vuoi, come un diario silenzioso tutto tuo.", .th: "บับเบิลที่คุณโพสต์และบับเบิลที่คุณชื่นชอบ\nจะถูกเก็บไว้อย่างเงียบ ๆ ในหน้า Memory\nคุณกลับมาอ่านได้ทุกเมื่อ เหมือนไดอารี่ส่วนตัวที่สงบ", .id: "Gelembung yang kamu kirim dan yang kamu favoritkan\nakan tersimpan diam-diam di halaman Memory.\nKamu bisa membacanya kembali kapan saja, seperti buku harian tenang milikmu sendiri.", .vi: "Nhung bong bong ban dang len va nhung bong bong ban yeu thich\nse duoc luu lai trong trang Memory.\nBan co the doc lai bat cu luc nao, nhu mot cuon nhat ky yen lang cua rieng minh."]) }
 
     // ── Paywall ──
-    static var subscriptionAutoRenew: String { isEn ? "Subscriptions auto-renew unless cancelled at least 24 hours before the end of the period. Payment is charged to your Apple ID." : "サブスクリプションは期間終了の24時間前までに解約しない限り自動更新されます。お支払いはApple IDに請求されます。" }
-    static var manageSubscription: String { isEn ? "Manage/Cancel: Settings → [Your Name] → Subscriptions" : "管理・解約: 設定 → [自分の名前] → サブスクリプション" }
+    static var subscriptionAutoRenew: String { t(ja: "サブスクリプションは期間終了の24時間前までに解約しない限り自動更新されます。お支払いはApple IDに請求されます。", en: "Subscriptions auto-renew unless cancelled at least 24 hours before the end of the period. Payment is charged to your Apple ID.", [.zhHans: "订阅会自动续费，除非你在到期前至少 24 小时取消。费用将计入你的 Apple ID。", .zhHant: "訂閱會自動續費，除非你在到期前至少 24 小時取消。費用將計入你的 Apple ID。", .ko: "구독은 기간 종료 24시간 전까지 취소하지 않으면 자동 갱신되며, 결제는 Apple ID로 청구됩니다.", .es: "Las suscripciones se renuevan automaticamente salvo que se cancelen al menos 24 horas antes del final del periodo. El pago se carga a tu Apple ID.", .fr: "Les abonnements sont renouveles automatiquement sauf annulation au moins 24 heures avant la fin de la periode. Le paiement est facture a votre identifiant Apple.", .de: "Abonnements verlaengern sich automatisch, sofern sie nicht mindestens 24 Stunden vor Ablauf gekuendigt werden. Die Zahlung wird deiner Apple-ID belastet.", .ptBR: "As assinaturas sao renovadas automaticamente, a menos que sejam canceladas pelo menos 24 horas antes do fim do periodo. O pagamento e cobrado do seu Apple ID.", .it: "Gli abbonamenti si rinnovano automaticamente se non vengono annullati almeno 24 ore prima della fine del periodo. Il pagamento viene addebitato sul tuo Apple ID.", .th: "การสมัครสมาชิกจะต่ออายุอัตโนมัติ เว้นแต่จะยกเลิกอย่างน้อย 24 ชั่วโมงก่อนสิ้นสุดรอบบิล โดยจะเรียกเก็บเงินผ่าน Apple ID ของคุณ", .id: "Langganan diperpanjang otomatis kecuali dibatalkan setidaknya 24 jam sebelum periode berakhir. Pembayaran dibebankan ke Apple ID Anda.", .vi: "Dang ky se tu dong gia han neu khong huy it nhat 24 gio truoc khi ket thuc chu ky. Thanh toan se duoc tinh vao Apple ID cua ban."]) }
+    static var manageSubscription: String { t(ja: "管理・解約: 設定 → [自分の名前] → サブスクリプション", en: "Manage/Cancel: Settings → [Your Name] → Subscriptions", [.zhHans: "管理/取消：设置 → [你的名字] → 订阅", .zhHant: "管理/取消：設定 → [你的名字] → 訂閱", .ko: "관리/해지: 설정 → [내 이름] → 구독", .es: "Gestionar/Cancelar: Ajustes → [Tu nombre] → Suscripciones", .fr: "Gerer/Annuler : Reglages → [Votre nom] → Abonnements", .de: "Verwalten/Kuendigen: Einstellungen → [Dein Name] → Abonnements", .ptBR: "Gerenciar/Cancelar: Ajustes → [Seu nome] → Assinaturas", .it: "Gestisci/Annulla: Impostazioni → [Il tuo nome] → Abbonamenti", .th: "จัดการ/ยกเลิก: การตั้งค่า → [ชื่อของคุณ] → การสมัครรับ", .id: "Kelola/Batalkan: Pengaturan → [Nama Anda] → Langganan", .vi: "Quan ly/Huy: Cai dat → [Ten cua ban] → Dang ky"]) }
 
     // ── パスコード設定 ──
-    static var passcodeSetup: String { isEn ? "Passcode Setup" : "パスコード設定" }
-    static var editPost: String { isEn ? "Edit Whisper" : "投稿を編集" }
+    static var passcodeSetup: String { t(ja: "パスコード設定", en: "Passcode Setup", [.zhHans: "密码设置", .zhHant: "密碼設定", .ko: "암호 설정", .es: "Configurar código", .fr: "Configuration du code", .de: "Code einrichten", .ptBR: "Configurar código", .it: "Imposta codice", .th: "ตั้งค่ารหัสผ่าน", .id: "Atur kode sandi", .vi: "Cài đặt mã khóa"]) }
+    static var passcodeNewHint: String { t(ja: "新しいパスコード（4桁）", en: "New passcode (4 digits)", [.zhHans: "新密码（4位数）", .zhHant: "新密碼（4位數）", .ko: "새 암호 (4자리)", .es: "Nuevo código (4 dígitos)", .fr: "Nouveau code (4 chiffres)", .de: "Neuer Code (4 Ziffern)", .ptBR: "Novo código (4 dígitos)", .it: "Nuovo codice (4 cifre)", .th: "รหัสผ่านใหม่ (4 หลัก)", .id: "Kode sandi baru (4 digit)", .vi: "Mã khóa mới (4 chữ số)"]) }
+    static var passcodeConfirmHint: String { t(ja: "確認のためもう一度入力", en: "Enter again to confirm", [.zhHans: "请再次输入以确认", .zhHant: "請再次輸入以確認", .ko: "확인을 위해 다시 입력", .es: "Ingresa de nuevo para confirmar", .fr: "Saisissez à nouveau pour confirmer", .de: "Zur Bestätigung erneut eingeben", .ptBR: "Digite novamente para confirmar", .it: "Inserisci di nuovo per confermare", .th: "ป้อนอีกครั้งเพื่อยืนยัน", .id: "Masukkan lagi untuk konfirmasi", .vi: "Nhập lại để xác nhận"]) }
+    static var passcodeMismatch: String { t(ja: "一致しません。最初からやり直してください", en: "Doesn't match. Please start over.", [.zhHans: "不一致，请重新开始。", .zhHant: "不一致，請重新開始。", .ko: "일치하지 않습니다. 처음부터 다시 해주세요.", .es: "No coincide. Empieza de nuevo.", .fr: "Ne correspond pas. Veuillez recommencer.", .de: "Stimmt nicht überein. Bitte von vorn beginnen.", .ptBR: "Não corresponde. Comece novamente.", .it: "Non corrisponde. Ricomincia da capo.", .th: "ไม่ตรงกัน กรุณาเริ่มใหม่", .id: "Tidak cocok. Silakan ulangi.", .vi: "Không khớp. Vui lòng thử lại."]) }
+    static var editPost: String { t(ja: "投稿を編集", en: "Edit Whisper", [.zhHans: "编辑轻语", .zhHant: "編輯輕語", .ko: "속삭임 편집", .es: "Editar susurro", .fr: "Modifier le murmure", .de: "Flüstern bearbeiten", .ptBR: "Editar sussurro", .it: "Modifica sussurro", .th: "แก้ไขข้อความ", .id: "Edit bisikan", .vi: "Chỉnh sửa lời thì thầm"]) }
 
     // ── 統計 ──
-    static var postTimeDistribution: String { isEn ? "Whisper Time Distribution" : "つぶやいた時間の分布" }
-    static var postDays: String { isEn ? "Days Whispered" : "つぶやいた日数" }
+    static var postTimeDistribution: String { t(ja: "つぶやいた時間の分布", en: "Whisper Time Distribution", [.zhHans: "轻语时间分布", .zhHant: "輕語時間分佈", .ko: "속삭임 시간 분포", .es: "Distribución de susurros", .fr: "Répartition des murmures", .de: "Flüster-Zeitverteilung", .ptBR: "Distribuição de sussurros", .it: "Distribuzione dei sussurri", .th: "การกระจายเวลากระซิบ", .id: "Distribusi waktu bisikan", .vi: "Phân bố thời gian thì thầm"]) }
+    static var postDays: String { t(ja: "つぶやいた日数", en: "Days Whispered", [.zhHans: "轻语天数", .zhHant: "輕語天數", .ko: "속삭인 일수", .es: "Días susurrados", .fr: "Jours murmurés", .de: "Tage geflüstert", .ptBR: "Dias sussurrados", .it: "Giorni sussurrati", .th: "จำนวนวันที่กระซิบ", .id: "Hari berbisik", .vi: "Số ngày thì thầm"]) }
 
     // ── ウィンドウタイトル ──
-    static var memoryTitle: String { isEn ? "Memory" : "記憶 / Memory" }
-    static var designTitle: String { isEn ? "Design" : "デザイン / Design" }
-    static var postWindowTitle: String { isEn ? "Whisper" : "つぶやき/Whisper" }
+    static var memoryTitle: String { t(ja: "記憶 / Memory", en: "Memory", [.zhHans: "记忆", .zhHant: "記憶", .ko: "기억", .es: "Memoria", .fr: "Memoire", .de: "Erinnerungen", .ptBR: "Memoria", .it: "Memoria", .th: "ความทรงจำ", .id: "Memori", .vi: "Ky uc"]) }
+    static var designTitle: String { t(ja: "デザイン / Design", en: "Design", [.zhHans: "设计", .zhHant: "設計", .ko: "디자인", .es: "Diseño", .fr: "Design", .de: "Design", .ptBR: "Design", .it: "Design", .th: "ดีไซน์", .id: "Desain", .vi: "Thiết kế"]) }
+    static var postWindowTitle: String { t(ja: "つぶやき/Whisper", en: "Whisper", [.zhHans: "轻语", .zhHant: "輕語", .ko: "속삭임", .es: "Susurro", .fr: "Murmure", .de: "Flüstern", .ptBR: "Sussurro", .it: "Sussurro", .th: "เสียงกระซิบ", .id: "Bisikan", .vi: "Lời thì thầm"]) }
 
     // ── 自分の投稿ラベル ──
-    static var myPost: String { isEn ? "Your whisper" : "自分の投稿" }
+    static var myPost: String { t(ja: "自分の投稿", en: "Your whisper", [.zhHans: "你的轻语", .zhHant: "你的輕語", .ko: "내 속삭임", .es: "Tu susurro", .fr: "Ton murmure", .de: "Dein Fluestern", .ptBR: "Seu sussurro", .it: "Il tuo sussurro", .th: "เสียงกระซิบของคุณ", .id: "Bisikanmu", .vi: "Loi thi tham cua ban"]) }
 
     // ── 空状態 ──
-    static var noPosts: String { isEn ? "No whispers yet" : "まだつぶやきがありません" }
-    static var noPostsSubtitle: String { isEn ? "Try sharing your first whisper" : "最初のつぶやきを投稿してみましょう" }
+    static var noPosts: String { t(ja: "まだつぶやきがありません", en: "No whispers yet", [.zhHans: "还没有轻语", .zhHant: "還沒有輕語", .ko: "아직 속삭임이 없습니다", .es: "Aun no hay susurros", .fr: "Aucun murmure pour le moment", .de: "Noch keine Fluester", .ptBR: "Ainda nao ha sussurros", .it: "Nessun sussurro per ora", .th: "ยังไม่มีข้อความกระซิบ", .id: "Belum ada bisikan", .vi: "Chua co loi thi tham nao"]) }
+    static var noPostsSubtitle: String { t(ja: "最初のつぶやきを投稿してみましょう", en: "Try sharing your first whisper", [.zhHans: "试着发出第一条轻语吧", .zhHant: "試著發出第一則輕語吧", .ko: "첫 속삭임을 남겨 보세요", .es: "Prueba a compartir tu primer susurro", .fr: "Essayez de partager votre premier murmure", .de: "Teile dein erstes Fluestern", .ptBR: "Experimente compartilhar seu primeiro sussurro", .it: "Prova a condividere il tuo primo sussurro", .th: "ลองส่งข้อความกระซิบแรกของคุณ", .id: "Coba bagikan bisikan pertamamu", .vi: "Hay thu dang loi thi tham dau tien cua ban"]) }
+    static var previousPost: String { t(ja: "前回の投稿：", en: "Previous whisper:", [.zhHans: "上一次的轻语：", .zhHant: "上一次的輕語：", .ko: "이전 속삭임:", .es: "Susurro anterior:", .fr: "Murmure precedent :", .de: "Vorheriges Fluestern:", .ptBR: "Sussurro anterior:", .it: "Sussurro precedente:", .th: "ข้อความก่อนหน้า:", .id: "Bisikan sebelumnya:", .vi: "Loi thi tham truoc:"]) }
 
     // ── アクセシビリティ ──
-    static var accessClose: String { isEn ? "Close" : "閉じる" }
-    static var accessBubble: String { isEn ? "Whisper bubble" : "つぶやきバブル" }
+    static var accessClose: String { close }
+    static var accessBubble: String { t(ja: "つぶやきバブル", en: "Whisper bubble", [.zhHans: "轻语泡泡", .zhHant: "輕語泡泡", .ko: "속삭임 버블", .es: "Burbuja de susurro", .fr: "Bulle de murmure", .de: "Flüsterblase", .ptBR: "Bolha de sussurro", .it: "Bolla del sussurro", .th: "บับเบิลกระซิบ", .id: "Gelembung bisikan", .vi: "Bong bóng thì thầm"]) }
+    static var accessSwitchMessage: String { t(ja: "タップしてメッセージを切替", en: "Tap to switch the message", [.zhHans: "点击切换消息", .zhHant: "點擊切換訊息", .ko: "탭하여 메시지 전환", .es: "Toca para cambiar el mensaje", .fr: "Appuyez pour changer le message", .de: "Tippen, um die Nachricht zu wechseln", .ptBR: "Toque para trocar a mensagem", .it: "Tocca per cambiare il messaggio", .th: "แตะเพื่อสลับข้อความ", .id: "Ketuk untuk ganti pesan", .vi: "Nhấn để chuyển tin nhắn"]) }
+    static var accessReadContent: String { t(ja: "タップして内容を読む", en: "Tap to read the content", [.zhHans: "点击阅读内容", .zhHant: "點擊閱讀內容", .ko: "탭하여 내용 읽기", .es: "Toca para leer el contenido", .fr: "Appuyez pour lire le contenu", .de: "Tippen, um den Inhalt zu lesen", .ptBR: "Toque para ler o conteúdo", .it: "Tocca per leggere il contenuto", .th: "แตะเพื่ออ่านเนื้อหา", .id: "Ketuk untuk baca isi", .vi: "Nhấn để đọc nội dung"]) }
 
     // ── Chrome ラベル ──
-    static var chromePost: String { isEn ? "Whisper" : "つぶやく" }
-    static var chromeDiary: String { isEn ? "Memory" : "記憶" }
-    static var chromeDesign: String { isEn ? "Design" : "デザイン" }
-    static var chromeSettings: String { isEn ? "Settings" : "設定" }
+    static var chromePost: String { t(ja: "つぶやく", en: "Whisper", [.zhHans: "轻语", .zhHant: "輕語", .ko: "속삭임", .es: "Susurro", .fr: "Murmure", .de: "Flüstern", .ptBR: "Sussurro", .it: "Sussurro", .th: "กระซิบ", .id: "Bisikan", .vi: "Thì thầm"]) }
+    static var chromeDiary: String { t(ja: "記憶", en: "Memory", [.zhHans: "记忆", .zhHant: "記憶", .ko: "기억", .es: "Memoria", .fr: "Mémoire", .de: "Erinnerungen", .ptBR: "Memória", .it: "Memoria", .th: "ความทรงจำ", .id: "Memori", .vi: "Ký ức"]) }
+    static var chromeDesign: String { t(ja: "デザイン", en: "Design", [.zhHans: "设计", .zhHant: "設計", .ko: "디자인", .es: "Diseño", .fr: "Design", .de: "Design", .ptBR: "Design", .it: "Design", .th: "ดีไซน์", .id: "Desain", .vi: "Thiết kế"]) }
+    static var chromeSettings: String { t(ja: "設定", en: "Settings", [.zhHans: "设置", .zhHant: "設定", .ko: "설정", .es: "Ajustes", .fr: "Réglages", .de: "Einstellungen", .ptBR: "Configurações", .it: "Impostazioni", .th: "ตั้งค่า", .id: "Pengaturan", .vi: "Cài đặt"]) }
 
     // ── カスタマイズメニュー ──
-    static var bubbleShape: String { isEn ? "Bubble Shape" : "バブルの形" }
-    static var themeColor: String { isEn ? "Theme Color" : "テーマカラー" }
-    static var bubbleColor: String { isEn ? "Bubble Color" : "バブルの色" }
-    static var backgroundDesign: String { isEn ? "Background Design" : "背景デザイン" }
+    static var bubbleShape: String { t(ja: "バブルの形", en: "Bubble Shape", [.zhHans: "气泡形状", .zhHant: "泡泡形狀", .ko: "버블 모양", .es: "Forma de la burbuja", .fr: "Forme de la bulle", .de: "Blasenform", .ptBR: "Forma da bolha", .it: "Forma della bolla", .th: "รูปทรงบับเบิล", .id: "Bentuk gelembung", .vi: "Hinh dang bong bong"]) }
+    static var themeColor: String { t(ja: "テーマカラー", en: "Theme Color", [.zhHans: "主题颜色", .zhHant: "主題顏色", .ko: "테마 색상", .es: "Color del tema", .fr: "Couleur du theme", .de: "Themenfarbe", .ptBR: "Cor do tema", .it: "Colore del tema", .th: "สีธีม", .id: "Warna tema", .vi: "Mau chu de"]) }
+    static var bubbleColor: String { t(ja: "バブルの色", en: "Bubble Color", [.zhHans: "气泡颜色", .zhHant: "泡泡顏色", .ko: "버블 색상", .es: "Color de la burbuja", .fr: "Couleur de la bulle", .de: "Blasenfarbe", .ptBR: "Cor da bolha", .it: "Colore della bolla", .th: "สีบับเบิล", .id: "Warna gelembung", .vi: "Mau bong bong"]) }
+    static var backgroundDesign: String { t(ja: "背景デザイン", en: "Background Design", [.zhHans: "背景设计", .zhHant: "背景設計", .ko: "배경 디자인", .es: "Diseno de fondo", .fr: "Design de fond", .de: "Hintergrunddesign", .ptBR: "Design de fundo", .it: "Design dello sfondo", .th: "ดีไซน์พื้นหลัง", .id: "Desain latar", .vi: "Thiet ke nen"]) }
 
     // ── 背景プレビュー ──
-    static var previewNote: String { isEn ? "Preview (background changes with time of day)" : "プレビュー（現実時間に合わせて背景が変化します）" }
-    static var phaseMorning: String { isEn ? "AM" : "朝" }
-    static var phaseDay: String { isEn ? "PM" : "昼" }
-    static var phaseEvening: String { isEn ? "Eve" : "夕" }
-    static var phaseNight: String { isEn ? "Night" : "夜" }
-    static var binMorning: String { isEn ? "Morning(5-10)" : "朝(5-10)" }
-    static var binDay: String { isEn ? "Day(10-16)" : "昼(10-16)" }
-    static var binEvening: String { isEn ? "Eve(16-19)" : "夕(16-19)" }
-    static var binNight: String { isEn ? "Night(19-5)" : "夜(19-5)" }
+    static var previewNote: String { t(ja: "プレビュー（現実時間に合わせて背景が変化します）", en: "Preview (background changes with time of day)", [.zhHans: "预览（背景会随现实时间变化）", .zhHant: "預覽（背景會隨現實時間變化）", .ko: "미리보기(현실 시간에 따라 배경이 바뀝니다)", .es: "Vista previa (el fondo cambia según la hora del día)", .fr: "Aperçu (le fond change selon l'heure de la journée)", .de: "Vorschau (der Hintergrund ändert sich je nach Tageszeit)", .ptBR: "Prévia (o fundo muda conforme a hora do dia)", .it: "Anteprima (lo sfondo cambia in base all'ora del giorno)", .th: "ตัวอย่าง (พื้นหลังจะเปลี่ยนตามเวลาจริงของวัน)", .id: "Pratinjau (latar berubah sesuai waktu hari)", .vi: "Xem trước (nền thay đổi theo thời gian trong ngày)"]) }
+    static var phaseMorning: String { t(ja: "朝", en: "Morning", [.zhHans: "早晨", .zhHant: "早晨", .ko: "아침", .es: "Mañana", .fr: "Matin", .de: "Morgen", .ptBR: "Manhã", .it: "Mattina", .th: "เช้า", .id: "Pagi", .vi: "Buổi sáng"]) }
+    static var phaseDay: String { t(ja: "昼", en: "Day", [.zhHans: "白天", .zhHant: "白天", .ko: "낮", .es: "Día", .fr: "Jour", .de: "Tag", .ptBR: "Dia", .it: "Giorno", .th: "กลางวัน", .id: "Siang", .vi: "Ban ngày"]) }
+    static var phaseEvening: String { t(ja: "夕", en: "Evening", [.zhHans: "傍晚", .zhHant: "傍晚", .ko: "저녁", .es: "Tarde", .fr: "Soir", .de: "Abend", .ptBR: "Entardecer", .it: "Sera", .th: "เย็น", .id: "Sore", .vi: "Buổi chiều tối"]) }
+    static var phaseNight: String { t(ja: "夜", en: "Night", [.zhHans: "夜晚", .zhHant: "夜晚", .ko: "밤", .es: "Noche", .fr: "Nuit", .de: "Nacht", .ptBR: "Noite", .it: "Notte", .th: "กลางคืน", .id: "Malam", .vi: "Ban đêm"]) }
+    static var binMorning: String { t(ja: "朝(5-10)", en: "Morning (5-10)", [.zhHans: "早晨（5-10）", .zhHant: "早晨（5-10）", .ko: "아침(5-10)", .es: "Mañana (5-10)", .fr: "Matin (5-10)", .de: "Morgen (5-10)", .ptBR: "Manhã (5-10)", .it: "Mattina (5-10)", .th: "เช้า (5-10)", .id: "Pagi (5-10)", .vi: "Sáng (5-10)"]) }
+    static var binDay: String { t(ja: "昼(10-16)", en: "Day (10-16)", [.zhHans: "白天（10-16）", .zhHant: "白天（10-16）", .ko: "낮(10-16)", .es: "Día (10-16)", .fr: "Jour (10-16)", .de: "Tag (10-16)", .ptBR: "Dia (10-16)", .it: "Giorno (10-16)", .th: "กลางวัน (10-16)", .id: "Siang (10-16)", .vi: "Ban ngày (10-16)"]) }
+    static var binEvening: String { t(ja: "夕(16-19)", en: "Evening (16-19)", [.zhHans: "傍晚（16-19）", .zhHant: "傍晚（16-19）", .ko: "저녁(16-19)", .es: "Tarde (16-19)", .fr: "Soir (16-19)", .de: "Abend (16-19)", .ptBR: "Entardecer (16-19)", .it: "Sera (16-19)", .th: "เย็น (16-19)", .id: "Sore (16-19)", .vi: "Chiều tối (16-19)"]) }
+    static var binNight: String { t(ja: "夜(19-5)", en: "Night (19-5)", [.zhHans: "夜晚（19-5）", .zhHant: "夜晚（19-5）", .ko: "밤(19-5)", .es: "Noche (19-5)", .fr: "Nuit (19-5)", .de: "Nacht (19-5)", .ptBR: "Noite (19-5)", .it: "Notte (19-5)", .th: "กลางคืน (19-5)", .id: "Malam (19-5)", .vi: "Ban đêm (19-5)"]) }
 
     // ── MessageSpeed labels ──
-    static var speedSlow: String { isEn ? "Slow" : "遅い" }
-    static var speedNormal: String { isEn ? "Normal" : "普通" }
-    static var speedFast: String { isEn ? "Fast" : "速い" }
-    static var speedInstant: String { isEn ? "Instant" : "即時" }
+    static var speedSlow: String { t(ja: "遅い", en: "Slow", [.zhHans: "慢", .zhHant: "慢", .ko: "느림", .es: "Lento", .fr: "Lent", .de: "Langsam", .ptBR: "Lento", .it: "Lento", .th: "ช้า", .id: "Lambat", .vi: "Chậm"]) }
+    static var speedNormal: String { t(ja: "普通", en: "Normal", [.zhHans: "普通", .zhHant: "普通", .ko: "보통", .es: "Normal", .fr: "Normal", .de: "Normal", .ptBR: "Normal", .it: "Normale", .th: "ปกติ", .id: "Normal", .vi: "Bình thường"]) }
+    static var speedFast: String { t(ja: "速い", en: "Fast", [.zhHans: "快", .zhHant: "快", .ko: "빠름", .es: "Rápido", .fr: "Rapide", .de: "Schnell", .ptBR: "Rápido", .it: "Veloce", .th: "เร็ว", .id: "Cepat", .vi: "Nhanh"]) }
+    static var speedInstant: String { t(ja: "即時", en: "Instant", [.zhHans: "即时", .zhHant: "即時", .ko: "즉시", .es: "Instantáneo", .fr: "Instantané", .de: "Sofort", .ptBR: "Instantâneo", .it: "Istantaneo", .th: "ทันที", .id: "Instan", .vi: "Tức thì"]) }
 
     // ── MessageTone labels ──
-    static var toneLow: String { isEn ? "Low" : "低" }
-    static var toneHigh: String { isEn ? "High" : "高" }
+    static var toneLow: String { t(ja: "低", en: "Low", [.zhHans: "低", .zhHant: "低", .ko: "낮음", .es: "Bajo", .fr: "Bas", .de: "Niedrig", .ptBR: "Baixo", .it: "Basso", .th: "ต่ำ", .id: "Rendah", .vi: "Thấp"]) }
+    static var toneHigh: String { t(ja: "高", en: "High", [.zhHans: "高", .zhHant: "高", .ko: "높음", .es: "Alto", .fr: "Élevé", .de: "Hoch", .ptBR: "Alto", .it: "Alto", .th: "สูง", .id: "Tinggi", .vi: "Cao"]) }
 
     // ── 時間帯フレーズ ──
     static var phrasesByPhase: [String: [String]] {
-        if isEn {
-            return [
-                "morning": [
-                    "May the morning\nlight be kind",
-                    "A soft beginning\nfor your heart",
-                    "May this hour feel\nclear and calm",
-                    "Gentle light,\ngentle thoughts",
-                    "May your pace\nstay your own",
-                    "A quiet start,\nlike still water",
-                    "May small hope\nfind you",
-                    "Let this morning\nopen softly"
-                ],
-                "daytime": [
-                    "May this time\nflow gently",
-                    "One quiet step\nat a time",
-                    "May your thoughts\nstay clear",
-                    "A little calm in the\nmiddle of today",
-                    "May your heart\nfeel unhurried",
-                    "Soft light,\nsteady breath",
-                    "May this moment\nbe kind",
-                    "A peaceful rhythm\nfor now"
-                ],
-                "evening": [
-                    "May this light turn\nwarm and soft",
-                    "A gentle color\nfor this hour",
-                    "May your mind\nsettle lightly",
-                    "Let this time\nbecome quiet",
-                    "May calm gather\naround you",
-                    "A soft pause in the\nfading light",
-                    "May this moment\nfeel warm",
-                    "Quiet comfort\nfor now"
-                ],
-                "night": [
-                    "May the night\nhold you gently",
-                    "A quiet sky for\nquiet thoughts",
-                    "May this hour\nfeel peaceful",
-                    "Soft darkness,\ngentle calm",
-                    "May your heart rest\nin stillness",
-                    "A little silence,\na little ease",
-                    "May this night\nstay kind",
-                    "Quiet and gentle,\njust for now"
-                ]
+        [
+            "morning": [
+                t(ja: "朝の光がやさしく\n届きますように", en: "May the morning\nlight be kind", [.zhHans: "愿清晨的光\n温柔落下", .zhHant: "願清晨的光\n溫柔落下", .ko: "아침의 빛이\n다정하길", .es: "Que la luz de la manana\nsea amable", .fr: "Que la lumiere du matin\nsoit douce", .de: "Moege das Morgenlicht\nsanft sein", .ptBR: "Que a luz da manha\nseja gentil", .it: "Che la luce del mattino\nsia gentile", .th: "ขอให้แสงยามเช้า\nอ่อนโยนกับคุณ", .id: "Semoga cahaya pagi\nterasa lembut", .vi: "Mong anh sang buoi sang\nthat diu dang"]),
+                t(ja: "やわらかな始まりに\nなりますように", en: "A soft beginning\nfor your heart", [.zhHans: "愿今天有个\n温柔开场", .zhHant: "願今天有個\n溫柔開場", .ko: "부드러운 시작이\n되길 바라요", .es: "Un comienzo suave\npara tu corazon", .fr: "Un debut tout en douceur\npour ton coeur", .de: "Ein sanfter Beginn\nfuer dein Herz", .ptBR: "Um comeco suave\npara o seu coracao", .it: "Un inizio lieve\nper il tuo cuore", .th: "ขอให้เป็นการเริ่มต้น\nที่อ่อนโยน", .id: "Semoga awal hari ini\nterasa lembut", .vi: "Mong khoi dau hom nay\nthat nhe nhang"]),
+                t(ja: "心がすっと\n整いますように", en: "May this hour feel\nclear and calm", [.zhHans: "愿这一刻\n清澈安稳", .zhHant: "願這一刻\n清澈安穩", .ko: "이 시간이\n맑고 고요하길", .es: "Que esta hora se sienta\nclara y serena", .fr: "Que cette heure soit\nclaire et paisible", .de: "Moege sich diese Stunde\nklar und ruhig anfuehlen", .ptBR: "Que esta hora pareca\nclara e calma", .it: "Che quest'ora sia\nchiara e calma", .th: "ขอให้ชั่วโมงนี้\nชัดเจนและสงบ", .id: "Semoga saat ini\nterasa jernih dan tenang", .vi: "Mong khoanh khac nay\nthat trong va yen"]),
+                t(ja: "静かな希望がそばに\nありますように", en: "May small hope\nfind you", [.zhHans: "愿微小的希望\n悄悄来到你身边", .zhHant: "願微小的希望\n悄悄來到你身邊", .ko: "작은 희망이\n곁에 머물길", .es: "Que una pequena esperanza\nte encuentre", .fr: "Qu'un petit espoir\nte trouve", .de: "Moege eine kleine Hoffnung\ndich finden", .ptBR: "Que uma pequena esperanca\nencontre voce", .it: "Che una piccola speranza\nti raggiunga", .th: "ขอให้ความหวังเล็ก ๆ\nมาหาคุณ", .id: "Semoga harapan kecil\nmenemukanmu", .vi: "Mong mot chut hy vong\nse tim den ban"])
+            ],
+            "daytime": [
+                t(ja: "この時間がやさしく\n流れますように", en: "May this time\nflow gently", [.zhHans: "愿这段时间\n温柔流动", .zhHant: "願這段時間\n溫柔流動", .ko: "이 시간이\n부드럽게 흐르길", .es: "Que este momento\nfluya con suavidad", .fr: "Que ce moment\ns'ecoule doucement", .de: "Moege diese Zeit\nsanft fliessen", .ptBR: "Que este tempo\nflua suavemente", .it: "Che questo tempo\nscorra dolcemente", .th: "ขอให้ช่วงเวลานี้\nไหลไปอย่างอ่อนโยน", .id: "Semoga waktu ini\nmengalir lembut", .vi: "Mong khoang thoi gian nay\ntrôi that nhe"]),
+                t(ja: "ひとつずつ、穏やかに\n進めますように", en: "One quiet step\nat a time", [.zhHans: "愿你能一步一步\n平静前行", .zhHant: "願你能一步一步\n平靜前行", .ko: "하나씩 차분하게\n나아가길", .es: "Un paso sereno\na la vez", .fr: "Un pas paisible\na la fois", .de: "Ein ruhiger Schritt\nnach dem anderen", .ptBR: "Um passo tranquilo\npor vez", .it: "Un passo tranquillo\nalla volta", .th: "ค่อย ๆ ก้าวไป\nอย่างสงบ", .id: "Satu langkah tenang\nsetiap saat", .vi: "Tung buoc nho\nthat binh yen"]),
+                t(ja: "心に静かな余白が\nありますように", en: "A little calm in the\nmiddle of today", [.zhHans: "愿今天中途也有\n一点安静留白", .zhHant: "願今天途中也有\n一點安靜留白", .ko: "오늘 한가운데에도\n작은 고요가 있길", .es: "Un poco de calma\nen medio del dia", .fr: "Un peu de calme\nau milieu du jour", .de: "Ein wenig Ruhe\nmitten im Tag", .ptBR: "Um pouco de calma\nno meio do dia", .it: "Un po' di calma\nnel mezzo della giornata", .th: "ขอให้กลางวันวันนี้\nมีความสงบสักนิด", .id: "Sedikit tenang\ndi tengah hari ini", .vi: "Mong giua ngay nay\nvan co chut yen"]),
+                t(ja: "小さな安らぎが\n見つかりますように", en: "A peaceful rhythm\nfor now", [.zhHans: "愿此刻有一种\n平和节奏", .zhHant: "願此刻有一種\n平和節奏", .ko: "지금 이 순간\n평온한 리듬이 있길", .es: "Un ritmo sereno\npor ahora", .fr: "Un rythme paisible\npour maintenant", .de: "Ein friedlicher Rhythmus\nfuer jetzt", .ptBR: "Um ritmo tranquilo\npor agora", .it: "Un ritmo sereno\nper adesso", .th: "ขอให้ตอนนี้มี\nจังหวะที่สงบ", .id: "Irama damai\nuntuk saat ini", .vi: "Mot nhip dieu yen binh\nluc nay"])
+            ],
+            "evening": [
+                t(ja: "このひとときが温かく\nありますように", en: "May this light turn\nwarm and soft", [.zhHans: "愿这道光\n温暖又柔和", .zhHant: "願這道光\n溫暖又柔和", .ko: "이 빛이\n따뜻하고 부드럽길", .es: "Que esta luz se vuelva\ncalida y suave", .fr: "Que cette lumiere devienne\nchaude et douce", .de: "Moege dieses Licht\nwarm und sanft werden", .ptBR: "Que esta luz fique\nquente e suave", .it: "Che questa luce diventi\ncalda e morbida", .th: "ขอให้แสงยามนี้\nอบอุ่นและอ่อนโยน", .id: "Semoga cahaya ini\nhangat dan lembut", .vi: "Mong anh sang nay\nam ap va diu"]),
+                t(ja: "やわらかな余韻に\n包まれますように", en: "A gentle color\nfor this hour", [.zhHans: "愿这一小时\n染上温柔颜色", .zhHant: "願這一小時\n染上溫柔顏色", .ko: "이 시간에\n부드러운 색이 머물길", .es: "Un color suave\npara esta hora", .fr: "Une couleur douce\npour cette heure", .de: "Eine sanfte Farbe\nfuer diese Stunde", .ptBR: "Uma cor suave\npara esta hora", .it: "Un colore delicato\nper quest'ora", .th: "ขอให้ชั่วโมงนี้มี\nสีสันที่นุ่มนวล", .id: "Warna lembut\nuntuk waktu ini", .vi: "Mot sac mau diu\ncho khoanh khac nay"]),
+                t(ja: "気持ちが少し軽く\nなりますように", en: "May your mind\nsettle lightly", [.zhHans: "愿心绪\n慢慢安定下来", .zhHant: "願心緒\n慢慢安定下來", .ko: "마음이\n가볍게 가라앉길", .es: "Que tu mente\nse aquiete suavemente", .fr: "Que ton esprit\nse pose legerement", .de: "Moege dein Geist\nsanft zur Ruhe kommen", .ptBR: "Que sua mente\nse acalme de leve", .it: "Che la tua mente\nsi plachi con dolcezza", .th: "ขอให้ใจของคุณ\nค่อย ๆ สงบลง", .id: "Semoga pikiranmu\nperlahan tenang", .vi: "Mong tam tri ban\nlang xuong nhe nhang"]),
+                t(ja: "そっと安らぐ時間に\nなりますように", en: "Quiet comfort\nfor now", [.zhHans: "愿此刻有一份\n安静安慰", .zhHant: "願此刻有一份\n安靜安慰", .ko: "지금 이 순간\n조용한 위로가 있길", .es: "Un consuelo sereno\npor ahora", .fr: "Un reconfort paisible\npour maintenant", .de: "Stiller Trost\nfuer jetzt", .ptBR: "Um conforto calmo\npor agora", .it: "Un conforto quieto\nper adesso", .th: "ขอให้ตอนนี้มี\nความสบายใจเงียบ ๆ", .id: "Ketenangan yang menenangkan\nuntuk saat ini", .vi: "Mot su an ui nho\nluc nay"])
+            ],
+            "night": [
+                t(ja: "夜の静けさがやさしく\n寄り添いますように", en: "May the night\nhold you gently", [.zhHans: "愿夜色\n温柔陪伴你", .zhHant: "願夜色\n溫柔陪伴你", .ko: "밤이\n다정하게 감싸주길", .es: "Que la noche\nte abrace con suavidad", .fr: "Que la nuit\nte tienne doucement", .de: "Moege die Nacht\ndich sanft umhuellen", .ptBR: "Que a noite\nte abrace com suavidade", .it: "Che la notte\nti accolga con dolcezza", .th: "ขอให้ค่ำคืนนี้\nโอบกอดคุณอย่างอ่อนโยน", .id: "Semoga malam\nmemelukmu lembut", .vi: "Mong dem nay\nom lay ban that em"]),
+                t(ja: "穏やかな空気に\n包まれますように", en: "A quiet sky for\nquiet thoughts", [.zhHans: "愿安静的天空\n承载安静的思绪", .zhHant: "願安靜的天空\n承載安靜的思緒", .ko: "고요한 생각 위에\n고요한 하늘이 있길", .es: "Un cielo sereno\npara pensamientos serenos", .fr: "Un ciel paisible\npour des pensees paisibles", .de: "Ein stiller Himmel\nfuer stille Gedanken", .ptBR: "Um ceu quieto\npara pensamentos quietos", .it: "Un cielo quieto\nper pensieri quieti", .th: "ท้องฟ้าเงียบสงบ\nสำหรับความคิดที่สงบ", .id: "Langit tenang\nuntuk pikiran tenang", .vi: "Bau troi yen tinh\ncho nhung suy nghi yen"]),
+                t(ja: "この時間に安らぎが\nありますように", en: "May this hour\nfeel peaceful", [.zhHans: "愿这一小时\n宁静安稳", .zhHant: "願這一小時\n寧靜安穩", .ko: "이 시간이\n평화롭길", .es: "Que esta hora\nse sienta en paz", .fr: "Que cette heure\nsoit paisible", .de: "Moege sich diese Stunde\nfriedlich anfuehlen", .ptBR: "Que esta hora\npareca tranquila", .it: "Che quest'ora\nsia serena", .th: "ขอให้ชั่วโมงนี้\nเต็มไปด้วยความสงบ", .id: "Semoga saat ini\nterasa damai", .vi: "Mong khoanh khac nay\nthat binh yen"]),
+                t(ja: "静かな安心が\n続きますように", en: "Quiet and gentle,\njust for now", [.zhHans: "只愿此刻\n安静而温柔", .zhHant: "只願此刻\n安靜而溫柔", .ko: "지금 이 순간만은\n조용하고 다정하길", .es: "En silencio y con suavidad,\nsolo por ahora", .fr: "Paisible et doux,\npour l'instant", .de: "Still und sanft,\nnur fuer jetzt", .ptBR: "Quieto e gentil,\nso por agora", .it: "Quieto e gentile,\nsolo per ora", .th: "ขอให้ตอนนี้\nเงียบและอ่อนโยน", .id: "Tenang dan lembut,\nuntuk saat ini", .vi: "That yen va diu dang,\nchi trong luc nay"])
             ]
-        } else {
-            return [
-                "morning": [
-                    "朝の光がやさしく\n届きますように",
-                    "やわらかな始まりに\nなりますように",
-                    "心がすっと\n整いますように",
-                    "静かな希望がそばに\nありますように",
-                    "あなたのリズムで\n大丈夫",
-                    "今日がそっと\n開きますように",
-                    "澄んだ空気に\n包まれますように",
-                    "小さな安心で\n始まりますように"
-                ],
-                "daytime": [
-                    "この時間がやさしく\n流れますように",
-                    "ひとつずつ、穏やかに\n進めますように",
-                    "心に静かな余白が\nありますように",
-                    "いまこの瞬間が軽やかで\nありますように",
-                    "気持ちがふっと\nほどけますように",
-                    "ひとつずつ\n進んでいこう",
-                    "やわらかな呼吸で\nいられますように",
-                    "小さな安らぎが\n見つかりますように"
-                ],
-                "evening": [
-                    "このひとときが温かく\nありますように",
-                    "心が静かに\n整っていきますように",
-                    "やわらかな余韻に\n包まれますように",
-                    "気持ちが少し軽く\nなりますように",
-                    "そっと安らぐ時間に\nなりますように",
-                    "穏やかな色合いで\nありますように",
-                    "いまに、\nやさしい静けさを"
-                ],
-                "night": [
-                    "夜の静けさがやさしく\n寄り添いますように",
-                    "穏やかな空気に\n包まれますように",
-                    "心に静かな灯りが\nありますように",
-                    "やわらかな余白が\n生まれますように",
-                    "この時間に安らぎが\nありますように",
-                    "気持ちがそっと\nほどけますように",
-                    "静かな安心が\n続きますように",
-                    "今夜も穏やかで\nありますように"
-                ]
-            ]
-        }
+        ]
     }
+
+    static var reminderTitle: String { t(ja: "つぶやきバブル", en: "Whisper Bubble", [.zhHans: "轻语泡泡", .zhHant: "輕語泡泡", .ko: "속삭임 버블", .es: "Burbuja de susurro", .fr: "Bulle de murmure", .de: "Flüsterblase", .ptBR: "Bolha de sussurro", .it: "Bolla del sussurro", .th: "บับเบิลกระซิบ", .id: "Gelembung bisikan", .vi: "Bong bóng thì thầm"]) }
+    static var reminderBody: String { t(ja: "今日の気持ちを、そっと流してみませんか。", en: "Would you like to let today's feelings drift softly?", [.zhHans: "要不要把今天的心情，轻轻放出去呢？", .zhHant: "要不要把今天的心情，輕輕放出去呢？", .ko: "오늘의 마음을 조용히 흘려보내 볼까요?", .es: "Te gustaria dejar flotar suavemente tus sentimientos de hoy?", .fr: "Envie de laisser doucement flotter les emotions d'aujourd'hui ?", .de: "Moechtest du die Gefuehle von heute sanft treiben lassen?", .ptBR: "Que tal deixar os sentimentos de hoje flutuarem suavemente?", .it: "Vuoi lasciare andare dolcemente i sentimenti di oggi?", .th: "อยากปล่อยความรู้สึกของวันนี้ให้ลอยไปเบา ๆ ไหม", .id: "Mau membiarkan perasaan hari ini mengalir pelan?", .vi: "Ban co muon de cam xuc hom nay khe troi di khong?"]) }
+    static var paywallFeatureAdFreeTitle: String { t(ja: "広告フリー", en: "Ad-free", [.zhHans: "无广告", .zhHant: "無廣告", .ko: "광고 없음", .es: "Sin anuncios", .fr: "Sans pub", .de: "Werbefrei", .ptBR: "Sem anuncios", .it: "Senza pubblicita", .th: "ไม่มีโฆษณา", .id: "Tanpa iklan", .vi: "Khong quang cao"]) }
+    static var paywallFeatureAdFreeSubtitle: String { t(ja: "シームレスな体験を", en: "Seamless experience", [.zhHans: "更顺畅的体验", .zhHant: "更順暢的體驗", .ko: "끊김 없는 경험", .es: "Experiencia fluida", .fr: "Experience fluide", .de: "Nahtloses Erlebnis", .ptBR: "Experiencia fluida", .it: "Esperienza fluida", .th: "ประสบการณ์ที่ลื่นไหล", .id: "Pengalaman tanpa jeda", .vi: "Trai nghiem lien mach"]) }
+    static var paywallFeatureBubbleCountTitle: String { t(ja: "バブルの数変更（0個〜10個）", en: "Bubble count (0-10)", [.zhHans: "气泡数量调整（0到10）", .zhHant: "泡泡數量調整（0到10）", .ko: "버블 수 변경(0~10개)", .es: "Cantidad de burbujas (0-10)", .fr: "Nombre de bulles (0 a 10)", .de: "Anzahl der Blasen (0-10)", .ptBR: "Quantidade de bolhas (0-10)", .it: "Numero di bolle (0-10)", .th: "จำนวนบับเบิล (0-10)", .id: "Jumlah gelembung (0-10)", .vi: "So bong bong (0-10)"]) }
+    static var paywallFeatureBubbleCountSubtitle: String { t(ja: "多くても、少なくても", en: "More or less, as you like", [.zhHans: "多一点少一点都可以", .zhHant: "多一點少一點都可以", .ko: "많아도 적어도 마음대로", .es: "Mas o menos, como quieras", .fr: "Plus ou moins, comme tu veux", .de: "Mehr oder weniger, wie du magst", .ptBR: "Mais ou menos, como quiser", .it: "Di piu o di meno, come preferisci", .th: "มากหรือน้อยตามใจคุณ", .id: "Lebih banyak atau sedikit sesukamu", .vi: "Nhieu hay it tuy ban"]) }
+    static var paywallFeatureBackgroundTitle: String { t(ja: "プレミアム背景解放", en: "Premium backgrounds", [.zhHans: "解锁高级背景", .zhHant: "解鎖高級背景", .ko: "프리미엄 배경 해금", .es: "Fondos premium", .fr: "Fonds premium", .de: "Premium-Hintergruende", .ptBR: "Fundos premium", .it: "Sfondi premium", .th: "ปลดล็อกฉากหลังพรีเมียม", .id: "Latar premium", .vi: "Nen premium"]) }
+    static var paywallFeatureBackgroundSubtitle: String { t(ja: "泡の向こうに、もうひとつの景色", en: "Another scene beyond the bubbles", [.zhHans: "泡泡之外，还有另一片风景", .zhHant: "泡泡之外，還有另一片風景", .ko: "버블 너머의 또 다른 풍경", .es: "Otro paisaje mas alla de las burbujas", .fr: "Un autre decor au-dela des bulles", .de: "Eine weitere Szene jenseits der Blasen", .ptBR: "Outra paisagem alem das bolhas", .it: "Un altro scenario oltre le bolle", .th: "อีกฉากหนึ่งที่อยู่นอกเหนือจากบับเบิล", .id: "Pemandangan lain di balik gelembung", .vi: "Mot khung canh khac o phia sau nhung bong bong"]) }
+    static var paywallFeatureFilterTitle: String { t(ja: "暴言・汚言フィルター", en: "Profanity filter", [.zhHans: "不当词过滤", .zhHant: "不當詞過濾", .ko: "비속어 필터", .es: "Filtro de lenguaje ofensivo", .fr: "Filtre anti-grossieretes", .de: "Schimpfwortfilter", .ptBR: "Filtro de palavroes", .it: "Filtro volgarita", .th: "ตัวกรองคำหยาบ", .id: "Filter kata kasar", .vi: "Bo loc tu tuc"]) }
+    static var paywallFeatureFilterSubtitle: String { t(ja: "自分の見たい投稿だけに絞る", en: "Focus only on what you want to read", [.zhHans: "只看你想看的内容", .zhHant: "只看你想看的內容", .ko: "보고 싶은 글만 집중해서 보기", .es: "Enfocate solo en lo que quieres leer", .fr: "Concentre-toi seulement sur ce que tu veux lire", .de: "Konzentriere dich nur auf das, was du lesen moechtest", .ptBR: "Foque apenas no que voce quer ler", .it: "Concentrati solo su cio che vuoi leggere", .th: "โฟกัสเฉพาะโพสต์ที่คุณอยากอ่าน", .id: "Fokus hanya pada yang ingin kamu baca", .vi: "Chi doc nhung gi ban muon doc"]) }
+    static var paywallFeatureEditTitle: String { t(ja: "バブルの内容編集", en: "Edit your bubble text", [.zhHans: "编辑气泡内容", .zhHant: "編輯泡泡內容", .ko: "버블 내용 수정", .es: "Editar tu texto", .fr: "Modifier ton texte", .de: "Blasentext bearbeiten", .ptBR: "Editar texto da bolha", .it: "Modifica il testo della bolla", .th: "แก้ไขข้อความในบับเบิล", .id: "Edit isi gelembung", .vi: "Chinh sua noi dung bong bong"]) }
+    static var paywallFeatureEditSubtitle: String { t(ja: "気づいたとき、書きなおせばいい", en: "Refine your words anytime", [.zhHans: "想改的时候，随时重写就好", .zhHant: "想改的時候，隨時重寫就好", .ko: "생각났을 때 언제든 고치면 돼요", .es: "Pulir tus palabras cuando quieras", .fr: "Affinez vos mots a tout moment", .de: "Feile deine Worte jederzeit nach", .ptBR: "Ajuste suas palavras a qualquer momento", .it: "Ritocca le tue parole quando vuoi", .th: "ปรับแก้คำของคุณได้ทุกเมื่อ", .id: "Perbaiki kata-katamu kapan saja", .vi: "Chinh lai cau chu bat cu luc nao"]) }
 
     // ── 初期メッセージ ──
     static var initialMessages: [String] {
-        if isEn {
-            return [
-                "Morning coffee break ☕️",
-                "The breeze felt nice on my walk",
-                "Let's do our best today",
-                "I want to find small joys",
-                "What should I have for lunch? 🍜",
-                "A bit tired... but I'm OK",
-                "That new song is amazing 🎶",
-                "I feel like talking to someone",
-                "I want to try something new",
-                "I can't forget that view",
-                "Just looked up at the sky 🌌",
-                "Planning a chill day today",
-                "People who work hard are truly amazing",
-                "The sunset was beautiful 🌇",
-                "Too many things I want to do",
-                "Feeling a bit down, but moving forward",
-                "Before bed... thanks for today"
-            ]
-        } else {
-            return [
-                "朝からコーヒーで一息 ☕️",
-                "散歩してたら風が気持ちよかった",
-                "今日も一日がんばろう",
-                "小さな幸せを見つけたいな",
-                "お昼ごはん、何にしようかな 🍜",
-                "ちょっと疲れた…でも大丈夫",
-                "推しの新曲が最高すぎる 🎶",
-                "誰かと話したい気分",
-                "新しいことに挑戦してみたい",
-                "あの景色が忘れられない",
-                "なんとなく空を見上げてしまった 🌌",
-                "今日はのんびり過ごすつもり",
-                "頑張ってる人って本当にすごい",
-                "夕焼けがきれいだった 🌇",
-                "やりたいことが多すぎて迷う",
-                "ちょっと落ち込んでるけど前を向きたい",
-                "おやすみ前にひとこと…今日もありがとう"
-            ]
-        }
+        lang == .ja ? [
+            "朝からコーヒーで一息 ☕️",
+            "散歩してたら風が気持ちよかった",
+            "今日も一日がんばろう",
+            "小さな幸せを見つけたいな",
+            "お昼ごはん、何にしようかな 🍜",
+            "ちょっと疲れた…でも大丈夫",
+            "推しの新曲が最高すぎる 🎶",
+            "誰かと話したい気分",
+            "新しいことに挑戦してみたい",
+            "あの景色が忘れられない",
+            "なんとなく空を見上げてしまった 🌌",
+            "今日はのんびり過ごすつもり",
+            "頑張ってる人って本当にすごい",
+            "夕焼けがきれいだった 🌇",
+            "やりたいことが多すぎて迷う",
+            "ちょっと落ち込んでるけど前を向きたい",
+            "おやすみ前にひとこと…今日もありがとう"
+        ] : [
+            "Morning coffee break ☕️",
+            "The breeze felt nice on my walk",
+            "Let's do our best today",
+            "I want to find small joys",
+            "What should I have for lunch? 🍜",
+            "A bit tired... but I'm OK",
+            "That new song is amazing 🎶",
+            "I feel like talking to someone",
+            "I want to try something new",
+            "I can't forget that view",
+            "Just looked up at the sky 🌌",
+            "Planning a chill day today",
+            "People who work hard are truly amazing",
+            "The sunset was beautiful 🌇",
+            "Too many things I want to do",
+            "Feeling a bit down, but moving forward",
+            "Before bed... thanks for today"
+        ]
     }
 
     // ── フィルター設定 ──
-    static var filterSettingsTitle: String { isEn ? "Filter" : "フィルター設定" }
-    static var filterSettingsSubtitle: String { isEn ? "Control display of offensive words" : "暴言・汚言の表示を制御" }
+    static var filterSettingsTitle: String { t(ja: "フィルター設定", en: "Filter", [.zhHans: "过滤设置", .zhHant: "篩選設定", .ko: "필터 설정", .es: "Filtro", .fr: "Filtre", .de: "Filter", .ptBR: "Filtro", .it: "Filtro", .th: "ตัวกรอง", .id: "Filter", .vi: "Bộ lọc"]) }
+    static var filterSettingsSubtitle: String { t(ja: "暴言・汚言の表示を制御", en: "Control display of offensive words", [.zhHans: "控制攻击性词语的显示", .zhHant: "控制冒犯字詞的顯示", .ko: "공격적인 표현 표시 제어", .es: "Controla la visualización de palabras ofensivas", .fr: "Contrôle l'affichage des mots offensants", .de: "Anzeige anstößiger Wörter steuern", .ptBR: "Controla a exibição de palavras ofensivas", .it: "Controlla la visualizzazione di parole offensive", .th: "ควบคุมการแสดงคำไม่เหมาะสม", .id: "Atur tampilan kata kasar", .vi: "Kiểm soát hiển thị từ ngữ xúc phạm"]) }
+    static var refineWhisperHint: String { t(ja: "つぶやきの空気感を保ったまま、言葉を整えられます。", en: "Refine your whisper without losing its mood.", [.zhHans: "在保留轻语氛围的同时，帮你润饰文字。", .zhHant: "在保留輕語氛圍的同時，幫你潤飾文字。", .ko: "속삭임의 분위기를 유지한 채 문장을 다듬을 수 있어요.", .es: "Pulimos tu susurro sin perder su ambiente.", .fr: "Affinez votre murmure sans perdre son ambiance.", .de: "Verfeinere dein Flüstern, ohne seine Stimmung zu verlieren.", .ptBR: "Refine seu sussurro sem perder o clima dele.", .it: "Affina il tuo sussurro senza perderne l'atmosfera.", .th: "ปรับถ้อยคำของเสียงกระซิบโดยยังคงบรรยากาศเดิมไว้", .id: "Rapikan bisikanmu tanpa menghilangkan suasananya.", .vi: "Chỉnh lại lời thì thầm mà vẫn giữ nguyên bầu không khí của nó."]) }
+    static var visibility: String { t(ja: "公開設定", en: "Visibility", [.zhHans: "可见性", .zhHant: "公開設定", .ko: "공개 설정", .es: "Visibilidad", .fr: "Visibilité", .de: "Sichtbarkeit", .ptBR: "Visibilidade", .it: "Visibilità", .th: "การมองเห็น", .id: "Visibilitas", .vi: "Quyền riêng tư"]) }
+    static var `public`: String { t(ja: "公開", en: "Public", [.zhHans: "公开", .zhHant: "公開", .ko: "공개", .es: "Público", .fr: "Public", .de: "Öffentlich", .ptBR: "Público", .it: "Pubblico", .th: "สาธารณะ", .id: "Publik", .vi: "Công khai"]) }
+    static var `private`: String { t(ja: "非公開", en: "Private", [.zhHans: "私密", .zhHant: "非公開", .ko: "비공개", .es: "Privado", .fr: "Privé", .de: "Privat", .ptBR: "Privado", .it: "Privato", .th: "ส่วนตัว", .id: "Privat", .vi: "Riêng tư"]) }
+    static var tags: String { t(ja: "タグ", en: "Tags", [.zhHans: "标签", .zhHant: "標籤", .ko: "태그", .es: "Etiquetas", .fr: "Tags", .de: "Tags", .ptBR: "Tags", .it: "Tag", .th: "แท็ก", .id: "Tag", .vi: "Thẻ"]) }
+    static var addQuietLabel: String { t(ja: "静かなラベルを追加", en: "Add a quiet label", [.zhHans: "添加安静标签", .zhHant: "新增安靜標籤", .ko: "조용한 라벨 추가", .es: "Añadir una etiqueta tranquila", .fr: "Ajouter une étiquette discrète", .de: "Ein stilles Label hinzufügen", .ptBR: "Adicionar um rótulo discreto", .it: "Aggiungi un'etichetta discreta", .th: "เพิ่มป้ายกำกับแบบเงียบ ๆ", .id: "Tambahkan label yang tenang", .vi: "Thêm nhãn nhẹ nhàng"]) }
+    static var addTag: String { t(ja: "タグを追加", en: "Add tag", [.zhHans: "添加标签", .zhHant: "新增標籤", .ko: "태그 추가", .es: "Añadir etiqueta", .fr: "Ajouter un tag", .de: "Tag hinzufügen", .ptBR: "Adicionar tag", .it: "Aggiungi tag", .th: "เพิ่มแท็ก", .id: "Tambah tag", .vi: "Thêm thẻ"]) }
+    static var loading: String { t(ja: "読み込み中...", en: "Loading...", [.zhHans: "加载中...", .zhHant: "載入中...", .ko: "불러오는 중...", .es: "Cargando...", .fr: "Chargement...", .de: "Wird geladen...", .ptBR: "Carregando...", .it: "Caricamento...", .th: "กำลังโหลด...", .id: "Memuat...", .vi: "Đang tải..."]) }
+    static var loadMore: String { t(ja: "さらに表示", en: "Load more", [.zhHans: "加载更多", .zhHant: "載入更多", .ko: "더 보기", .es: "Cargar más", .fr: "Voir plus", .de: "Mehr laden", .ptBR: "Carregar mais", .it: "Carica altro", .th: "โหลดเพิ่ม", .id: "Muat lagi", .vi: "Tải thêm"]) }
+    static var allTags: String { t(ja: "すべて", en: "All tags", [.zhHans: "全部标签", .zhHant: "所有標籤", .ko: "모든 태그", .es: "Todas", .fr: "Tous les tags", .de: "Alle Tags", .ptBR: "Todas as tags", .it: "Tutti i tag", .th: "แท็กทั้งหมด", .id: "Semua tag", .vi: "Tất cả thẻ"]) }
+    static var tagsLabel: String { t(ja: "タグ：", en: "Tags:", [.zhHans: "标签：", .zhHant: "標籤：", .ko: "태그:", .es: "Etiquetas:", .fr: "Tags :", .de: "Tags:", .ptBR: "Tags:", .it: "Tag:", .th: "แท็ก:", .id: "Tag:", .vi: "Thẻ:"]) }
+    static var deleteTag: String { t(ja: "タグを削除", en: "Delete tag", [.zhHans: "删除标签", .zhHant: "刪除標籤", .ko: "태그 삭제", .es: "Eliminar etiqueta", .fr: "Supprimer le tag", .de: "Tag löschen", .ptBR: "Excluir tag", .it: "Elimina tag", .th: "ลบแท็ก", .id: "Hapus tag", .vi: "Xóa thẻ"]) }
+    static var makePublic: String { t(ja: "公開にする", en: "Make Public", [.zhHans: "设为公开", .zhHant: "設為公開", .ko: "공개로 설정", .es: "Hacer público", .fr: "Rendre public", .de: "Öffentlich machen", .ptBR: "Tornar público", .it: "Rendi pubblico", .th: "ตั้งเป็นสาธารณะ", .id: "Jadikan publik", .vi: "Đặt thành công khai"]) }
+    static var makePrivate: String { t(ja: "非公開にする", en: "Make Private", [.zhHans: "设为私密", .zhHant: "設為非公開", .ko: "비공개로 설정", .es: "Hacer privado", .fr: "Rendre privé", .de: "Privat machen", .ptBR: "Tornar privado", .it: "Rendi privato", .th: "ตั้งเป็นส่วนตัว", .id: "Jadikan privat", .vi: "Đặt thành riêng tư"]) }
+    static var random: String { t(ja: "ランダム", en: "Random", [.zhHans: "随机", .zhHant: "隨機", .ko: "랜덤", .es: "Aleatorio", .fr: "Aléatoire", .de: "Zufällig", .ptBR: "Aleatório", .it: "Casuale", .th: "สุ่ม", .id: "Acak", .vi: "Ngẫu nhiên"]) }
+    static var randomMixHint: String { t(ja: "複数タップでランダムミックス！", en: "Tap multiple colors for random mix!", [.zhHans: "点选多种颜色即可随机混合！", .zhHant: "點選多種顏色即可隨機混合！", .ko: "여러 색을 탭하면 랜덤 믹스가 돼요!", .es: "Toca varios colores para mezclarlos al azar.", .fr: "Touchez plusieurs couleurs pour un mélange aléatoire.", .de: "Tippe mehrere Farben für einen Zufallsmix an.", .ptBR: "Toque em várias cores para criar uma mistura aleatória.", .it: "Tocca più colori per un mix casuale.", .th: "แตะหลายสีเพื่อสุ่มผสมสี", .id: "Ketuk beberapa warna untuk campuran acak.", .vi: "Chạm nhiều màu để trộn ngẫu nhiên."]) }
+    static var randomDailyHint: String { t(ja: "ランダムを選ぶと、1日1回切り替わります。", en: "Random changes once per day.", [.zhHans: "选择随机后，会每天切换一次。", .zhHant: "選擇隨機後，會每天切換一次。", .ko: "랜덤을 고르면 하루에 한 번 바뀌어요.", .es: "Si eliges aleatorio, cambiará una vez al día.", .fr: "En mode aléatoire, cela change une fois par jour.", .de: "Bei Zufall wechselt es einmal pro Tag.", .ptBR: "No modo aleatório, muda uma vez por dia.", .it: "Con Casuale cambia una volta al giorno.", .th: "ถ้าเลือกสุ่ม ระบบจะเปลี่ยนวันละครั้ง", .id: "Jika memilih acak, akan berubah sekali per hari.", .vi: "Nếu chọn ngẫu nhiên, sẽ đổi một lần mỗi ngày."]) }
+    static var add: String { t(ja: "追加", en: "Add", [.zhHans: "添加", .zhHant: "新增", .ko: "추가", .es: "Añadir", .fr: "Ajouter", .de: "Hinzufügen", .ptBR: "Adicionar", .it: "Aggiungi", .th: "เพิ่ม", .id: "Tambah", .vi: "Thêm"]) }
+    static var yourTag: String { t(ja: "タグ名", en: "Your tag", [.zhHans: "标签名", .zhHant: "標籤名稱", .ko: "태그 이름", .es: "Tu etiqueta", .fr: "Votre tag", .de: "Dein Tag", .ptBR: "Sua tag", .it: "Il tuo tag", .th: "ชื่อแท็ก", .id: "Tag Anda", .vi: "Thẻ của bạn"]) }
+    static var tagLimitReached: String { t(ja: "タグの上限に達しました", en: "Tag limit reached", [.zhHans: "已达到标签上限", .zhHant: "已達到標籤上限", .ko: "태그 한도에 도달했어요", .es: "Has alcanzado el límite de etiquetas", .fr: "Limite de tags atteinte", .de: "Tag-Limit erreicht", .ptBR: "Limite de tags atingido", .it: "Limite tag raggiunto", .th: "ถึงจำนวนแท็กสูงสุดแล้ว", .id: "Batas tag tercapai", .vi: "Đã đạt giới hạn thẻ"]) }
+    static var watchAdToUnlock: String { t(ja: "広告を見て解放する", en: "Watch Ad to Unlock", [.zhHans: "观看广告后解锁", .zhHant: "觀看廣告後解鎖", .ko: "광고를 보고 해제", .es: "Ver anuncio para desbloquear", .fr: "Regarder une pub pour débloquer", .de: "Werbung ansehen zum Freischalten", .ptBR: "Ver anúncio para desbloquear", .it: "Guarda un annuncio per sbloccare", .th: "ดูโฆษณาเพื่อปลดล็อก", .id: "Tonton iklan untuk membuka", .vi: "Xem quảng cáo để mở khóa"]) }
+    static var agreed: String { t(ja: "同意済み", en: "Agreed", [.zhHans: "已同意", .zhHant: "已同意", .ko: "동의함", .es: "Aceptado", .fr: "Accepte", .de: "Zugestimmt", .ptBR: "Concordado", .it: "Accettato", .th: "ยอมรับแล้ว", .id: "Setuju", .vi: "Đã đồng ý"]) }
+    static var tapToAgree: String { t(ja: "タップして同意", en: "Tap to agree", [.zhHans: "点按表示同意", .zhHant: "點按表示同意", .ko: "탭해서 동의", .es: "Toca para aceptar", .fr: "Touchez pour accepter", .de: "Tippen zum Zustimmen", .ptBR: "Toque para concordar", .it: "Tocca per accettare", .th: "แตะเพื่อยอมรับ", .id: "Ketuk untuk setuju", .vi: "Chạm để đồng ý"]) }
+    static var whisperLabel: String { t(ja: "つぶやき", en: "Whisper", [.zhHans: "轻语", .zhHant: "輕語", .ko: "속삭임", .es: "Susurro", .fr: "Murmure", .de: "Fluestern", .ptBR: "Sussurro", .it: "Sussurro", .th: "เสียงกระซิบ", .id: "Bisikan", .vi: "Loi thi tham"]) }
+    static var freeTagLimitMessage: String { t(ja: "無料ユーザーはタグを3個まで作成できます。広告を見ると追加できます。", en: "Free users can create up to 3 tags. Watch a short ad to add more.", [.zhHans: "免费用户最多可创建 3 个标签，观看短广告后可继续添加。", .zhHant: "免費使用者最多可建立 3 個標籤，觀看短廣告後可繼續新增。", .ko: "무료 사용자는 태그를 최대 3개까지 만들 수 있어요. 짧은 광고를 보면 더 추가할 수 있습니다.", .es: "Los usuarios gratuitos pueden crear hasta 3 etiquetas. Mira un anuncio corto para añadir más.", .fr: "Les utilisateurs gratuits peuvent creer jusqu'a 3 tags. Regardez une courte pub pour en ajouter davantage.", .de: "Kostenlose Nutzer koennen bis zu 3 Tags erstellen. Sieh dir eine kurze Werbung an, um mehr hinzuzufuegen.", .ptBR: "Usuários gratuitos podem criar até 3 tags. Assista a um anúncio curto para adicionar mais.", .it: "Gli utenti gratuiti possono creare fino a 3 tag. Guarda un breve annuncio per aggiungerne altri.", .th: "ผู้ใช้ฟรีสร้างแท็กได้สูงสุด 3 รายการ ดูโฆษณาสั้น ๆ เพื่อเพิ่มได้อีก", .id: "Pengguna gratis dapat membuat hingga 3 tag. Tonton iklan singkat untuk menambah lagi.", .vi: "Người dùng miễn phí có thể tạo tối đa 3 thẻ. Xem quảng cáo ngắn để thêm nữa."]) }
+    static var unlockFullExperience: String { t(ja: "すべての機能を解放しよう", en: "Unlock the full experience", [.zhHans: "解锁完整体验", .zhHant: "解鎖完整體驗", .ko: "모든 기능을 해제하세요", .es: "Desbloquea toda la experiencia", .fr: "Debloquez l'experience complete", .de: "Schalte das volle Erlebnis frei", .ptBR: "Desbloqueie a experiencia completa", .it: "Sblocca l'esperienza completa", .th: "ปลดล็อกประสบการณ์ทั้งหมด", .id: "Buka pengalaman penuh", .vi: "Mo khoa toan bo trai nghiem"]) }
+    static var best: String { t(ja: "おすすめ", en: "BEST", [.zhHans: "推荐", .zhHant: "推薦", .ko: "추천", .es: "MEJOR", .fr: "MEILLEUR", .de: "BEST", .ptBR: "MELHOR", .it: "TOP", .th: "แนะนำ", .id: "TERBAIK", .vi: "DE XUAT"]) }
+    static var continueLabel: String { t(ja: "はじめる", en: "Continue", [.zhHans: "继续", .zhHant: "繼續", .ko: "계속", .es: "Continuar", .fr: "Continuer", .de: "Fortfahren", .ptBR: "Continuar", .it: "Continua", .th: "ดำเนินการต่อ", .id: "Lanjutkan", .vi: "Tiep tuc"]) }
+    static var restorePurchases: String { t(ja: "購入を復元", en: "Restore Purchases", [.zhHans: "恢复购买", .zhHant: "恢復購買", .ko: "구매 복원", .es: "Restaurar compras", .fr: "Restaurer les achats", .de: "Kaeufe wiederherstellen", .ptBR: "Restaurar compras", .it: "Ripristina acquisti", .th: "กู้คืนการซื้อ", .id: "Pulihkan pembelian", .vi: "Khoi phuc giao dich"]) }
+    static var loadingPlans: String { t(ja: "プランを読み込み中...", en: "Loading plans...", [.zhHans: "正在加载方案...", .zhHant: "正在載入方案...", .ko: "플랜을 불러오는 중...", .es: "Cargando planes...", .fr: "Chargement des offres...", .de: "Plaene werden geladen...", .ptBR: "Carregando planos...", .it: "Caricamento piani...", .th: "กำลังโหลดแพลน...", .id: "Memuat paket...", .vi: "Dang tai goi..."]) }
+    static var noPlansAvailable: String { t(ja: "現在利用可能なプランがありません。", en: "No plans available right now.", [.zhHans: "目前没有可用方案。", .zhHant: "目前沒有可用方案。", .ko: "현재 이용 가능한 플랜이 없습니다.", .es: "No hay planes disponibles en este momento.", .fr: "Aucune offre disponible pour le moment.", .de: "Derzeit sind keine Plaene verfuegbar.", .ptBR: "Nenhum plano disponivel no momento.", .it: "Nessun piano disponibile al momento.", .th: "ขณะนี้ยังไม่มีแพลนที่ใช้งานได้", .id: "Tidak ada paket yang tersedia saat ini.", .vi: "Hien tai khong co goi nao kha dung."]) }
+    static var purchaseFailed: String { t(ja: "購入に失敗しました。再度お試しください。", en: "Purchase failed. Please try again.", [.zhHans: "购买失败，请重试。", .zhHant: "購買失敗，請再試一次。", .ko: "구매에 실패했습니다. 다시 시도해 주세요.", .es: "La compra fallo. Intentalo de nuevo.", .fr: "L'achat a echoue. Veuillez reessayer.", .de: "Kauf fehlgeschlagen. Bitte versuche es erneut.", .ptBR: "Falha na compra. Tente novamente.", .it: "Acquisto non riuscito. Riprova.", .th: "การซื้อไม่สำเร็จ โปรดลองอีกครั้ง", .id: "Pembelian gagal. Silakan coba lagi.", .vi: "Mua khong thanh cong. Vui long thu lai."]) }
+    static var restoreFailed: String { t(ja: "復元に失敗しました。再度お試しください。", en: "Restore failed. Please try again.", [.zhHans: "恢复失败，请重试。", .zhHant: "恢復失敗，請再試一次。", .ko: "복원에 실패했습니다. 다시 시도해 주세요.", .es: "La restauracion fallo. Intentalo de nuevo.", .fr: "La restauration a echoue. Veuillez reessayer.", .de: "Wiederherstellung fehlgeschlagen. Bitte erneut versuchen.", .ptBR: "Falha ao restaurar. Tente novamente.", .it: "Ripristino non riuscito. Riprova.", .th: "การกู้คืนไม่สำเร็จ โปรดลองอีกครั้ง", .id: "Pemulihan gagal. Silakan coba lagi.", .vi: "Khoi phuc that bai. Vui long thu lai."]) }
+    static var noActiveSubscription: String { t(ja: "有効なサブスクリプションが見つかりませんでした。", en: "No active subscription was found.", [.zhHans: "未找到有效订阅。", .zhHant: "找不到有效訂閱。", .ko: "활성 구독을 찾을 수 없습니다.", .es: "No se encontro una suscripcion activa.", .fr: "Aucun abonnement actif trouve.", .de: "Kein aktives Abo gefunden.", .ptBR: "Nenhuma assinatura ativa encontrada.", .it: "Nessun abbonamento attivo trovato.", .th: "ไม่พบการสมัครสมาชิกที่ใช้งานอยู่", .id: "Tidak ditemukan langganan aktif.", .vi: "Khong tim thay goi dang ky dang hoat dong."]) }
+    static var noCurrentUserError: String { t(ja: "現在のユーザーが見つかりません。もう一度お試しください。", en: "We couldn't find the current user. Please try again.", [.zhHans: "找不到当前用户，请再试一次。", .zhHant: "找不到目前的使用者，請再試一次。", .ko: "현재 사용자를 찾을 수 없습니다. 다시 시도해 주세요.", .es: "No pudimos encontrar al usuario actual. Intentalo de nuevo.", .fr: "Impossible de trouver l'utilisateur actuel. Veuillez reessayer.", .de: "Der aktuelle Nutzer konnte nicht gefunden werden. Bitte erneut versuchen.", .ptBR: "Nao foi possivel encontrar o usuario atual. Tente novamente.", .it: "Impossibile trovare l'utente corrente. Riprova.", .th: "ไม่พบผู้ใช้ปัจจุบัน โปรดลองอีกครั้ง", .id: "Kami tidak dapat menemukan pengguna saat ini. Silakan coba lagi.", .vi: "Khong tim thay nguoi dung hien tai. Vui long thu lai."]) }
+    static var paywallHeroTitle: String { t(ja: "つぶやきを\nもっと自由に", en: "Whisper more freely", [.zhHans: "让轻语\n更自由一些", .zhHant: "讓輕語\n更自由一些", .ko: "속삭임을\n더 자유롭게", .es: "Susurra\ncon mas libertad", .fr: "Murmurez\nplus librement", .de: "Fluestere\nfreier", .ptBR: "Sussurre\ncom mais liberdade", .it: "Sussurra\ncon piu liberta", .th: "กระซิบได้\nอย่างอิสระยิ่งขึ้น", .id: "Berbisik\nlebih bebas", .vi: "Thi tham\nmot cach tu do hon"]) }
+    static var paywallAgreementNote: String { t(ja: "登録を行うことで、利用規約とプライバシーポリシーに同意したものとみなされます。", en: "By subscribing, you agree to the Terms of Use and Privacy Policy.", [.zhHans: "订阅即表示你同意使用条款与隐私政策。", .zhHant: "訂閱即表示你同意使用條款與隱私權政策。", .ko: "구독하면 이용 약관 및 개인정보 처리방침에 동의한 것으로 간주됩니다.", .es: "Al suscribirte, aceptas los Terminos de uso y la Politica de privacidad.", .fr: "En vous abonnant, vous acceptez les Conditions d'utilisation et la Politique de confidentialite.", .de: "Mit dem Abo stimmst du den Nutzungsbedingungen und der Datenschutzrichtlinie zu.", .ptBR: "Ao assinar, voce concorda com os Termos de Uso e a Politica de Privacidade.", .it: "Abbonandoti accetti i Termini di utilizzo e l'Informativa sulla privacy.", .th: "เมื่อสมัครสมาชิก ถือว่าคุณยอมรับข้อกำหนดการใช้งานและนโยบายความเป็นส่วนตัว", .id: "Dengan berlangganan, Anda menyetujui Ketentuan Penggunaan dan Kebijakan Privasi.", .vi: "Khi dang ky, ban dong y voi Dieu khoan su dung va Chinh sach quyen rieng tu."]) }
+    static var yearlyPlan: String { t(ja: "年間", en: "Yearly", [.zhHans: "年度", .zhHant: "年度", .ko: "연간", .es: "Anual", .fr: "Annuel", .de: "Jaehrlich", .ptBR: "Anual", .it: "Annuale", .th: "รายปี", .id: "Tahunan", .vi: "Hang nam"]) }
+    static var monthlyPlan: String { t(ja: "毎月", en: "Monthly", [.zhHans: "每月", .zhHant: "每月", .ko: "월간", .es: "Mensual", .fr: "Mensuel", .de: "Monatlich", .ptBR: "Mensal", .it: "Mensile", .th: "รายเดือน", .id: "Bulanan", .vi: "Hang thang"]) }
+    static var weeklyPlan: String { t(ja: "毎週", en: "Weekly", [.zhHans: "每周", .zhHant: "每週", .ko: "주간", .es: "Semanal", .fr: "Hebdomadaire", .de: "Woechentlich", .ptBR: "Semanal", .it: "Settimanale", .th: "รายสัปดาห์", .id: "Mingguan", .vi: "Hang tuan"]) }
+    static var lifetimePlan: String { t(ja: "買い切り", en: "Lifetime", [.zhHans: "永久", .zhHant: "永久", .ko: "평생", .es: "Vitalicio", .fr: "A vie", .de: "Lebenslang", .ptBR: "Vitalicio", .it: "A vita", .th: "ตลอดชีพ", .id: "Seumur hidup", .vi: "Tron doi"]) }
+    static var yearlyPlanSubtitle: String { t(ja: "ここを日常にしたい方へ", en: "For people who make this a ritual", [.zhHans: "适合想把这里变成日常的人", .zhHant: "適合想把這裡變成日常的人", .ko: "이곳을 일상처럼 쓰고 싶은 분께", .es: "Para quienes quieren hacer de esto una rutina", .fr: "Pour ceux qui veulent en faire un rituel", .de: "Fuer Menschen, die dies zur Gewohnheit machen wollen", .ptBR: "Para quem quer tornar isso um ritual diario", .it: "Per chi vuole farne un'abitudine", .th: "สำหรับคนที่อยากให้ที่นี่เป็นส่วนหนึ่งของทุกวัน", .id: "Untuk yang ingin menjadikan ini bagian dari keseharian", .vi: "Danh cho nhung ai muon bien noi nay thanh thoi quen hang ngay"]) }
+    static var monthlyPlanSubtitle: String { t(ja: "気軽に試したい方へ", en: "Try with flexibility", [.zhHans: "适合想轻松试用的人", .zhHant: "適合想輕鬆試用的人", .ko: "가볍게 써보고 싶은 분께", .es: "Para probar con flexibilidad", .fr: "Pour essayer en toute flexibilite", .de: "Zum flexiblen Ausprobieren", .ptBR: "Para experimentar com flexibilidade", .it: "Per provare con flessibilita", .th: "สำหรับคนที่อยากลองใช้อย่างสบาย ๆ", .id: "Untuk mencoba dengan fleksibel", .vi: "De thu voi su linh hoat"]) }
+    static var weeklyPlanSubtitle: String { t(ja: "短期で試したい方へ", en: "Short-term trial", [.zhHans: "适合短期体验", .zhHant: "適合短期體驗", .ko: "짧게 체험해 보고 싶은 분께", .es: "Prueba a corto plazo", .fr: "Essai a court terme", .de: "Kurzfristig ausprobieren", .ptBR: "Teste de curto prazo", .it: "Prova a breve termine", .th: "สำหรับการลองใช้ระยะสั้น", .id: "Uji coba jangka pendek", .vi: "Dung thu ngan han"]) }
+    static var lifetimePlanSubtitle: String { t(ja: "一度の購入でずっと", en: "One-time unlock", [.zhHans: "一次购买，长期解锁", .zhHant: "一次購買，長期解鎖", .ko: "한 번 구매로 계속", .es: "Desbloqueo de una sola vez", .fr: "Deblocage en un seul achat", .de: "Einmal kaufen, dauerhaft nutzen", .ptBR: "Desbloqueio com um unico pagamento", .it: "Sblocco con un solo acquisto", .th: "ซื้อครั้งเดียว ใช้งานได้ยาว", .id: "Buka sekali bayar", .vi: "Mo khoa chi voi mot lan mua"]) }
+    static var showTranslation: String { t(ja: "翻訳を表示する", en: "Show translation", [.zhHans: "显示翻译", .zhHant: "顯示翻譯", .ko: "번역 보기", .es: "Mostrar traduccion", .fr: "Afficher la traduction", .de: "Uebersetzung anzeigen", .ptBR: "Mostrar traducao", .it: "Mostra traduzione", .th: "แสดงคำแปล", .id: "Tampilkan terjemahan", .vi: "Hien ban dich"]) }
+    static var showOriginal: String { t(ja: "原文を表示する", en: "Show original", [.zhHans: "显示原文", .zhHant: "顯示原文", .ko: "원문 보기", .es: "Mostrar original", .fr: "Afficher l'original", .de: "Original anzeigen", .ptBR: "Mostrar original", .it: "Mostra originale", .th: "แสดงต้นฉบับ", .id: "Tampilkan asli", .vi: "Hien ban goc"]) }
+    static var translatedText: String { t(ja: "翻訳文", en: "Translation", [.zhHans: "译文", .zhHant: "譯文", .ko: "번역문", .es: "Traduccion", .fr: "Traduction", .de: "Uebersetzung", .ptBR: "Traducao", .it: "Traduzione", .th: "คำแปล", .id: "Terjemahan", .vi: "Ban dich"]) }
+    static func originalText(_ languageName: String?) -> String {
+        guard let languageName, !languageName.isEmpty else {
+            return t(ja: "原文", en: "Original", [.zhHans: "原文", .zhHant: "原文", .ko: "원문", .es: "Original", .fr: "Original", .de: "Original", .ptBR: "Original", .it: "Originale", .th: "ต้นฉบับ", .id: "Asli", .vi: "Ban goc"])
+        }
+        switch lang {
+        case .ja: return "原文 \(languageName)"
+        case .zhHans: return "原文 \(languageName)"
+        case .zhHant: return "原文 \(languageName)"
+        case .ko: return "원문 \(languageName)"
+        case .es: return "Original \(languageName)"
+        case .fr: return "Original \(languageName)"
+        case .de: return "Original \(languageName)"
+        case .ptBR: return "Original \(languageName)"
+        case .it: return "Originale \(languageName)"
+        case .th: return "ต้นฉบับ \(languageName)"
+        case .id: return "Asli \(languageName)"
+        case .vi: return "Ban goc \(languageName)"
+        case .en: return "Original \(languageName)"
+        }
+    }
+    static var translating: String { t(ja: "翻訳中…", en: "Translating...", [.zhHans: "翻译中…", .zhHant: "翻譯中…", .ko: "번역 중…", .es: "Traduciendo...", .fr: "Traduction...", .de: "Wird uebersetzt...", .ptBR: "Traduzindo...", .it: "Traduzione in corso...", .th: "กำลังแปล...", .id: "Menerjemahkan...", .vi: "Dang dich..."]) }
+    static func translateAction(_ languageName: String?) -> String {
+        guard let languageName, !languageName.isEmpty else {
+            return t(ja: "翻訳する", en: "Translate", [.zhHans: "翻译", .zhHant: "翻譯", .ko: "번역", .es: "Traducir", .fr: "Traduire", .de: "Uebersetzen", .ptBR: "Traduzir", .it: "Traduci", .th: "แปลภาษา", .id: "Terjemahkan", .vi: "Dich"])
+        }
+        switch lang {
+        case .ja: return "翻訳する（\(languageName)）"
+        case .zhHans: return "翻译（\(languageName)）"
+        case .zhHant: return "翻譯（\(languageName)）"
+        case .ko: return "번역 (\(languageName))"
+        case .es: return "Traducir (\(languageName))"
+        case .fr: return "Traduire (\(languageName))"
+        case .de: return "Uebersetzen (\(languageName))"
+        case .ptBR: return "Traduzir (\(languageName))"
+        case .it: return "Traduci (\(languageName))"
+        case .th: return "แปล (\(languageName))"
+        case .id: return "Terjemahkan (\(languageName))"
+        case .vi: return "Dich (\(languageName))"
+        case .en: return "Translate (\(languageName))"
+        }
+    }
+    static var translationReadyLabel: String { t(ja: "翻訳済み", en: "Translated", [.zhHans: "已翻译", .zhHant: "已翻譯", .ko: "번역됨", .es: "Traducido", .fr: "Traduit", .de: "Uebersetzt", .ptBR: "Traduzido", .it: "Tradotto", .th: "แปลแล้ว", .id: "Sudah diterjemahkan", .vi: "Da dich"]) }
+    static func translationReady(_ languageName: String?) -> String {
+        guard let languageName, !languageName.isEmpty else { return translationReadyLabel }
+        switch lang {
+        case .ja: return "翻訳済み（\(languageName)）"
+        case .zhHans: return "已翻译（\(languageName)）"
+        case .zhHant: return "已翻譯（\(languageName)）"
+        case .ko: return "번역됨 (\(languageName))"
+        case .es: return "Traducido (\(languageName))"
+        case .fr: return "Traduit (\(languageName))"
+        case .de: return "Uebersetzt (\(languageName))"
+        case .ptBR: return "Traduzido (\(languageName))"
+        case .it: return "Tradotto (\(languageName))"
+        case .th: return "แปลแล้ว (\(languageName))"
+        case .id: return "Sudah diterjemahkan (\(languageName))"
+        case .vi: return "Da dich (\(languageName))"
+        case .en: return "Translated (\(languageName))"
+        }
+    }
+    static var justNow: String { t(ja: "たった今", en: "Just now", [.zhHans: "刚刚", .zhHant: "剛剛", .ko: "방금 전", .es: "Ahora mismo", .fr: "A l'instant", .de: "Gerade eben", .ptBR: "Agora mesmo", .it: "Proprio ora", .th: "เมื่อสักครู่", .id: "Baru saja", .vi: "Vua xong"]) }
+    static var aFewMinutesAgo: String { t(ja: "数分前", en: "A few min ago", [.zhHans: "几分钟前", .zhHant: "幾分鐘前", .ko: "몇 분 전", .es: "Hace unos minutos", .fr: "Il y a quelques minutes", .de: "Vor ein paar Minuten", .ptBR: "Ha alguns minutos", .it: "Pochi minuti fa", .th: "ไม่กี่นาทีก่อน", .id: "Beberapa menit lalu", .vi: "Vai phut truoc"]) }
+    static var tenMinutesAgo: String { t(ja: "10分前", en: "10 min ago", [.zhHans: "10分钟前", .zhHant: "10 分鐘前", .ko: "10분 전", .es: "Hace 10 min", .fr: "Il y a 10 min", .de: "Vor 10 Min.", .ptBR: "Ha 10 min", .it: "10 min fa", .th: "10 นาทีที่แล้ว", .id: "10 menit lalu", .vi: "10 phut truoc"]) }
+    static var thirtyMinutesAgo: String { t(ja: "30分前", en: "30 min ago", [.zhHans: "30分钟前", .zhHant: "30 分鐘前", .ko: "30분 전", .es: "Hace 30 min", .fr: "Il y a 30 min", .de: "Vor 30 Min.", .ptBR: "Ha 30 min", .it: "30 min fa", .th: "30 นาทีที่แล้ว", .id: "30 menit lalu", .vi: "30 phut truoc"]) }
+    static var oneHourAgo: String { t(ja: "1時間前", en: "1 hour ago", [.zhHans: "1小时前", .zhHant: "1 小時前", .ko: "1시간 전", .es: "Hace 1 hora", .fr: "Il y a 1 heure", .de: "Vor 1 Stunde", .ptBR: "Ha 1 hora", .it: "1 ora fa", .th: "1 ชั่วโมงที่แล้ว", .id: "1 jam lalu", .vi: "1 gio truoc"]) }
+    static var twoHoursAgo: String { t(ja: "2時間前", en: "2 hours ago", [.zhHans: "2小时前", .zhHant: "2 小時前", .ko: "2시간 전", .es: "Hace 2 horas", .fr: "Il y a 2 heures", .de: "Vor 2 Stunden", .ptBR: "Ha 2 horas", .it: "2 ore fa", .th: "2 ชั่วโมงที่แล้ว", .id: "2 jam lalu", .vi: "2 gio truoc"]) }
+    static var fourHoursAgo: String { t(ja: "4時間前", en: "4 hours ago", [.zhHans: "4小时前", .zhHant: "4 小時前", .ko: "4시간 전", .es: "Hace 4 horas", .fr: "Il y a 4 heures", .de: "Vor 4 Stunden", .ptBR: "Ha 4 horas", .it: "4 ore fa", .th: "4 ชั่วโมงที่แล้ว", .id: "4 jam lalu", .vi: "4 gio truoc"]) }
+    static var today: String { t(ja: "今日", en: "Today", [.zhHans: "今天", .zhHant: "今天", .ko: "오늘", .es: "Hoy", .fr: "Aujourd'hui", .de: "Heute", .ptBR: "Hoje", .it: "Oggi", .th: "วันนี้", .id: "Hari ini", .vi: "Hom nay"]) }
+    static var yesterday: String { t(ja: "昨日", en: "Yesterday", [.zhHans: "昨天", .zhHant: "昨天", .ko: "어제", .es: "Ayer", .fr: "Hier", .de: "Gestern", .ptBR: "Ontem", .it: "Ieri", .th: "เมื่อวาน", .id: "Kemarin", .vi: "Hom qua"]) }
+    static func daysAgo(_ count: Int) -> String {
+        switch lang {
+        case .ja: return "\(count)日前"
+        case .zhHans: return "\(count)天前"
+        case .zhHant: return "\(count)天前"
+        case .ko: return "\(count)일 전"
+        case .es: return "Hace \(count) dias"
+        case .fr: return "Il y a \(count) jours"
+        case .de: return "Vor \(count) Tagen"
+        case .ptBR: return "Ha \(count) dias"
+        case .it: return "\(count) giorni fa"
+        case .th: return "\(count) วันที่แล้ว"
+        case .id: return "\(count) hari lalu"
+        case .vi: return "\(count) ngay truoc"
+        case .en: return "\(count) days ago"
+        }
+    }
+    static var oneWeekAgo: String { t(ja: "1週間前", en: "1 week ago", [.zhHans: "1周前", .zhHant: "1 週前", .ko: "1주 전", .es: "Hace 1 semana", .fr: "Il y a 1 semaine", .de: "Vor 1 Woche", .ptBR: "Ha 1 semana", .it: "1 settimana fa", .th: "1 สัปดาห์ที่แล้ว", .id: "1 minggu lalu", .vi: "1 tuan truoc"]) }
+    static var overAWeekAgo: String { t(ja: "1週間以上前", en: "Over a week ago", [.zhHans: "一周以上前", .zhHant: "一週以上前", .ko: "1주 이상 전", .es: "Hace mas de una semana", .fr: "Il y a plus d'une semaine", .de: "Vor ueber einer Woche", .ptBR: "Ha mais de uma semana", .it: "Piu di una settimana fa", .th: "มากกว่า 1 สัปดาห์ที่แล้ว", .id: "Lebih dari seminggu lalu", .vi: "Hon mot tuan truoc"]) }
+    static var splashMorning: String { t(ja: "いい日になりますように", en: "Hope today turns out gently for you", [.zhHans: "愿今天温柔以待", .zhHant: "願今天溫柔以待", .ko: "좋은 하루가 되길", .es: "Que hoy sea un buen día", .fr: "Que cette journée soit douce", .de: "Möge der Tag sanft beginnen", .ptBR: "Que hoje seja um bom dia", .it: "Che sia una giornata serena", .th: "ขอให้วันนี้เป็นวันที่ดี", .id: "Semoga hari ini menyenangkan", .vi: "Mong hôm nay sẽ thật tốt đẹp"]) }
+    static var splashDaytime: String { t(ja: "ひと息つける時間になりますように", en: "Hope you find a moment to breathe", [.zhHans: "愿你找到片刻喘息", .zhHant: "願你找到片刻喘息", .ko: "잠시 쉬어갈 수 있기를", .es: "Que encuentres un momento de calma", .fr: "Puissiez-vous trouver un instant de répit", .de: "Mögest du einen Moment zum Durchatmen finden", .ptBR: "Que você encontre um momento de paz", .it: "Che tu possa trovare un momento di respiro", .th: "ขอให้ได้พักหายใจสักครู่", .id: "Semoga kamu menemukan waktu untuk bernapas", .vi: "Mong bạn tìm được phút giây thư giãn"]) }
+    static var splashEvening: String { t(ja: "今日の余韻がやさしく残りますように", en: "Hope today's afterglow stays soft", [.zhHans: "愿今天的余韵温柔留存", .zhHant: "願今天的餘韻溫柔留存", .ko: "오늘의 여운이 부드럽게 남기를", .es: "Que el recuerdo de hoy sea cálido", .fr: "Que l'écho de cette journée reste doux", .de: "Möge das Nachleuchten des Tages sanft bleiben", .ptBR: "Que a lembrança de hoje permaneça suave", .it: "Che il ricordo di oggi resti dolce", .th: "ขอให้ความรู้สึกดี ๆ ของวันนี้คงอยู่", .id: "Semoga sisa hari ini terasa hangat", .vi: "Mong dư vị hôm nay còn đọng lại dịu dàng"]) }
+    static var splashNight: String { t(ja: "今夜が静かでやさしい時間になりますように", en: "Hope tonight feels quiet and kind", [.zhHans: "愿今夜宁静而温柔", .zhHant: "願今夜寧靜而溫柔", .ko: "오늘 밤이 고요하고 따뜻하기를", .es: "Que esta noche sea tranquila y amable", .fr: "Que cette nuit soit calme et douce", .de: "Möge diese Nacht still und sanft sein", .ptBR: "Que esta noite seja calma e gentil", .it: "Che questa notte sia quieta e gentile", .th: "ขอให้คืนนี้เงียบสงบและอ่อนโยน", .id: "Semoga malam ini tenang dan lembut", .vi: "Mong đêm nay yên bình và dịu dàng"]) }
+
+    static func backgroundName(_ type: BackgroundType) -> String {
+        switch type {
+        case .sunset: return t(ja: "水平線", en: "Horizon", [.zhHans: "地平线", .zhHant: "地平線", .ko: "수평선", .es: "Horizonte", .fr: "Horizon", .de: "Horizont", .ptBR: "Horizonte", .it: "Orizzonte", .th: "เส้นขอบฟ้า", .id: "Horizon", .vi: "Đường chân trời"])
+        case .desert: return t(ja: "一本道", en: "Lone Road", [.zhHans: "一条路", .zhHant: "一條路", .ko: "외길", .es: "Camino solitario", .fr: "Route solitaire", .de: "Einsame Straße", .ptBR: "Estrada solitária", .it: "Strada solitaria", .th: "ถนนสายเดียว", .id: "Jalan sunyi", .vi: "Con đường đơn độc"])
+        case .beach: return t(ja: "カフェ", en: "Cafe", [.zhHans: "咖啡馆", .zhHant: "咖啡館", .ko: "카페", .es: "Cafe", .fr: "Cafe", .de: "Café", .ptBR: "Café", .it: "Caffè", .th: "คาเฟ่", .id: "Kafe", .vi: "Quan cà phê"])
+        case .forest: return t(ja: "木漏れ日", en: "Sunlit Leaves", [.zhHans: "树影阳光", .zhHant: "樹影陽光", .ko: "나뭇잎 사이 햇살", .es: "Luz entre hojas", .fr: "Lumiere entre les feuilles", .de: "Licht zwischen den Blaettern", .ptBR: "Luz entre folhas", .it: "Luce tra le foglie", .th: "แสงลอดใบไม้", .id: "Cahaya sela daun", .vi: "Nang qua tan la"])
+        case .city: return t(ja: "鳥居", en: "Torii", [.zhHans: "鸟居", .zhHant: "鳥居", .ko: "도리이", .es: "Torii", .fr: "Torii", .de: "Torii", .ptBR: "Torii", .it: "Torii", .th: "โทริอิ", .id: "Torii", .vi: "Cong Torii"])
+        case .urban: return t(ja: "ベランダ", en: "Balcony", [.zhHans: "阳台", .zhHant: "陽台", .ko: "베란다", .es: "Balcon", .fr: "Balcon", .de: "Balkon", .ptBR: "Varanda", .it: "Balcone", .th: "ระเบียง", .id: "Balkon", .vi: "Ban cong"])
+        case .stars: return t(ja: "風車と丘", en: "Windmill Hill", [.zhHans: "风车与山丘", .zhHant: "風車與山丘", .ko: "풍차와 언덕", .es: "Molino y colina", .fr: "Moulin et colline", .de: "Windmuehlenhuegel", .ptBR: "Moinho e colina", .it: "Mulino e collina", .th: "กังหันลมกับเนินเขา", .id: "Kincir dan bukit", .vi: "Coi xay gio va doi"])
+        case .sakura: return t(ja: "桜と水鏡", en: "Cherry and Reflection", [.zhHans: "樱花与水镜", .zhHant: "櫻花與水鏡", .ko: "벚꽃과 수면", .es: "Cerezos y reflejo", .fr: "Cerisiers et reflet", .de: "Kirschblueten und Spiegelung", .ptBR: "Cerejeiras e reflexo", .it: "Ciliegi e riflesso", .th: "ซากุระกับเงาสะท้อนน้ำ", .id: "Sakura dan pantulan", .vi: "Hoa anh dao va mat nuoc"])
+        case .snowycity: return t(ja: "雪と街灯", en: "Snow and Lamp", [.zhHans: "雪与街灯", .zhHant: "雪與街燈", .ko: "눈과 가로등", .es: "Nieve y farol", .fr: "Neige et lampadaire", .de: "Schnee und Strassenlaterne", .ptBR: "Neve e poste de luz", .it: "Neve e lampione", .th: "หิมะกับโคมไฟถนน", .id: "Salju dan lampu jalan", .vi: "Tuyet va den duong"])
+        }
+    }
+
+    static func shapeName(_ type: ShapeType) -> String {
+        switch type {
+        case .glossyBubble: return t(ja: "バブル", en: "Bubble", [.zhHans: "气泡", .zhHant: "泡泡", .ko: "버블", .es: "Burbuja", .fr: "Bulle", .de: "Blase", .ptBR: "Bolha", .it: "Bolla", .th: "บับเบิล", .id: "Gelembung", .vi: "Bong bong"])
+        case .simpleBubble: return t(ja: "丸型", en: "Round", [.zhHans: "圆形", .zhHant: "圓形", .ko: "원형", .es: "Redonda", .fr: "Ronde", .de: "Rund", .ptBR: "Redonda", .it: "Rotonda", .th: "ทรงกลม", .id: "Bulat", .vi: "Tron"])
+        case .speechBubble: return t(ja: "吹き出し", en: "Speech", [.zhHans: "对话框", .zhHant: "對話框", .ko: "말풍선", .es: "Bocadillo", .fr: "Bulle de dialogue", .de: "Sprechblase", .ptBR: "Balao", .it: "Fumetto", .th: "กล่องคำพูด", .id: "Balon percakapan", .vi: "Bong thoai"])
+        case .heart: return t(ja: "ハート", en: "Heart", [.zhHans: "爱心", .zhHant: "愛心", .ko: "하트", .es: "Corazon", .fr: "Coeur", .de: "Herz", .ptBR: "Coracao", .it: "Cuore", .th: "หัวใจ", .id: "Hati", .vi: "Trai tim"])
+        case .star: return t(ja: "星型", en: "Star", [.zhHans: "星形", .zhHant: "星形", .ko: "별 모양", .es: "Estrella", .fr: "Etoile", .de: "Stern", .ptBR: "Estrela", .it: "Stella", .th: "ดาว", .id: "Bintang", .vi: "Ngoi sao"])
+        case .snowflake: return t(ja: "雪の結晶", en: "Snowflake", [.zhHans: "雪花", .zhHant: "雪花", .ko: "눈송이", .es: "Copo de nieve", .fr: "Flocon", .de: "Schneeflocke", .ptBR: "Floco de neve", .it: "Fiocco di neve", .th: "เกล็ดหิมะ", .id: "Keping salju", .vi: "Bong tuyet"])
+        }
+    }
+
+    static func bubbleColorName(_ color: BubbleColor) -> String {
+        switch color {
+        case .pastelBlue: return t(ja: "スカイブルー", en: "Sky Blue", [.zhHans: "天空蓝", .zhHant: "天空藍", .ko: "스카이 블루", .es: "Azul cielo", .fr: "Bleu ciel", .de: "Himmelblau", .ptBR: "Azul-celeste", .it: "Azzurro cielo", .th: "ฟ้าสว่าง", .id: "Biru langit", .vi: "Xanh troi"])
+        case .pastelPink: return t(ja: "ピンク", en: "Pink", [.zhHans: "粉色", .zhHant: "粉紅", .ko: "핑크", .es: "Rosa", .fr: "Rose", .de: "Pink", .ptBR: "Rosa", .it: "Rosa", .th: "ชมพู", .id: "Merah muda", .vi: "Hong"])
+        case .pastelPurple: return t(ja: "ラベンダー", en: "Lavender", [.zhHans: "薰衣草紫", .zhHant: "薰衣草紫", .ko: "라벤더", .es: "Lavanda", .fr: "Lavande", .de: "Lavendel", .ptBR: "Lavanda", .it: "Lavanda", .th: "ลาเวนเดอร์", .id: "Lavender", .vi: "Oai huong"])
+        case .pastelGreen: return t(ja: "ミント", en: "Mint", [.zhHans: "薄荷绿", .zhHant: "薄荷綠", .ko: "민트", .es: "Menta", .fr: "Menthe", .de: "Mint", .ptBR: "Menta", .it: "Menta", .th: "มิ้นต์", .id: "Mint", .vi: "Bac ha"])
+        case .pastelOrange: return t(ja: "ピーチ", en: "Peach", [.zhHans: "蜜桃色", .zhHant: "蜜桃色", .ko: "피치", .es: "Melocoton", .fr: "Peche", .de: "Pfirsich", .ptBR: "Pessego", .it: "Pesca", .th: "พีช", .id: "Peach", .vi: "Dao"])
+        case .pastelYellow: return t(ja: "レモン", en: "Lemon", [.zhHans: "柠檬黄", .zhHant: "檸檬黃", .ko: "레몬", .es: "Limon", .fr: "Citron", .de: "Zitrone", .ptBR: "Limao", .it: "Limone", .th: "เลมอน", .id: "Lemon", .vi: "Chanh"])
+        case .pastelRed: return t(ja: "チェリー", en: "Cherry", [.zhHans: "樱桃红", .zhHant: "櫻桃紅", .ko: "체리", .es: "Cereza", .fr: "Cerise", .de: "Kirsche", .ptBR: "Cereja", .it: "Ciliegia", .th: "เชอร์รี่", .id: "Ceri", .vi: "Anh dao"])
+        case .pastelMint: return t(ja: "ターコイズ", en: "Turquoise", [.zhHans: "青绿色", .zhHant: "青綠色", .ko: "터콰이즈", .es: "Turquesa", .fr: "Turquoise", .de: "Tuerkis", .ptBR: "Turquesa", .it: "Turchese", .th: "เทอร์ควอยซ์", .id: "Turkis", .vi: "Ngoc lam"])
+        case .pastelTeal: return t(ja: "エメラルド", en: "Emerald", [.zhHans: "翡翠绿", .zhHant: "翡翠綠", .ko: "에메랄드", .es: "Esmeralda", .fr: "Emeraude", .de: "Smaragd", .ptBR: "Esmeralda", .it: "Smeraldo", .th: "มรกต", .id: "Emerald", .vi: "Luc bao"])
+        case .pastelGray: return t(ja: "グレー", en: "Gray", [.zhHans: "灰色", .zhHant: "灰色", .ko: "회색", .es: "Gris", .fr: "Gris", .de: "Grau", .ptBR: "Cinza", .it: "Grigio", .th: "เทา", .id: "Abu-abu", .vi: "Xam"])
+        case .pastelBeige: return t(ja: "ベージュ", en: "Beige", [.zhHans: "米色", .zhHant: "米色", .ko: "베이지", .es: "Beis", .fr: "Beige", .de: "Beige", .ptBR: "Bege", .it: "Beige", .th: "เบจ", .id: "Beige", .vi: "Be"])
+        case .pastelNavy: return t(ja: "ネイビー", en: "Navy", [.zhHans: "海军蓝", .zhHant: "海軍藍", .ko: "네이비", .es: "Azul marino", .fr: "Bleu marine", .de: "Marineblau", .ptBR: "Azul-marinho", .it: "Blu navy", .th: "กรมท่า", .id: "Navy", .vi: "Xanh navy"])
+        case .pastelCoral: return t(ja: "コーラル", en: "Coral", [.zhHans: "珊瑚色", .zhHant: "珊瑚色", .ko: "코랄", .es: "Coral", .fr: "Corail", .de: "Koralle", .ptBR: "Coral", .it: "Corallo", .th: "คอรัล", .id: "Coral", .vi: "San ho"])
+        case .pastelOlive: return t(ja: "オリーブ", en: "Olive", [.zhHans: "橄榄色", .zhHant: "橄欖色", .ko: "올리브", .es: "Oliva", .fr: "Olive", .de: "Oliv", .ptBR: "Oliva", .it: "Oliva", .th: "โอลีฟ", .id: "Zaitun", .vi: "O liu"])
+        case .black: return t(ja: "ブラック", en: "Black", [.zhHans: "黑色", .zhHant: "黑色", .ko: "블랙", .es: "Negro", .fr: "Noir", .de: "Schwarz", .ptBR: "Preto", .it: "Nero", .th: "ดำ", .id: "Hitam", .vi: "Den"])
+        case .white: return t(ja: "ホワイト", en: "White", [.zhHans: "白色", .zhHant: "白色", .ko: "화이트", .es: "Blanco", .fr: "Blanc", .de: "Weiss", .ptBR: "Branco", .it: "Bianco", .th: "ขาว", .id: "Putih", .vi: "Trang"])
+        }
+    }
 
     // ── 日付フォーマット ──
-    static var dateLocaleId: String { isEn ? "en_US" : "ja_JP" }
-    static var dateFormat: String { isEn ? "MMM d, yyyy (E) HH:mm" : "yyyy年M月d日(E) HH:mm" }
-    static var timeFormat: String { isEn ? "h:mm a" : "HH:mm" }
-    static var dayTitleFormat: String { isEn ? "MMMM d, yyyy (E)" : "yyyy年 M月 d日(E)" }
+    static var dateLocaleId: String { lang.localeIdentifier }
+    static var dateFormat: String {
+        switch lang {
+        case .ja: return "yyyy年M月d日(E) HH:mm"
+        case .zhHans: return "yyyy年M月d日(E) HH:mm"
+        case .zhHant: return "yyyy年M月d日(E) HH:mm"
+        case .ko: return "yyyy년 M월 d일 (E) HH:mm"
+        case .es: return "d MMM yyyy (E) HH:mm"
+        case .fr: return "d MMM yyyy (E) HH:mm"
+        case .de: return "d. MMM yyyy (E) HH:mm"
+        case .ptBR: return "d 'de' MMM 'de' yyyy (E) HH:mm"
+        case .it: return "d MMM yyyy (E) HH:mm"
+        case .th: return "d MMM yyyy (E) HH:mm"
+        case .id: return "d MMM yyyy (E) HH:mm"
+        case .vi: return "d MMM yyyy (E) HH:mm"
+        case .en: return "MMM d, yyyy (E) h:mm a"
+        }
+    }
+    static var timeFormat: String {
+        switch lang {
+        case .en: return "h:mm a"
+        default: return "HH:mm"
+        }
+    }
+    static var dayTitleFormat: String {
+        switch lang {
+        case .ja: return "yyyy年 M月 d日(E)"
+        case .zhHans: return "yyyy年 M月 d日(E)"
+        case .zhHant: return "yyyy年 M月 d日(E)"
+        case .ko: return "yyyy년 M월 d일 (E)"
+        case .es: return "d 'de' MMMM yyyy (E)"
+        case .fr: return "d MMMM yyyy (E)"
+        case .de: return "d. MMMM yyyy (E)"
+        case .ptBR: return "d 'de' MMMM 'de' yyyy (E)"
+        case .it: return "d MMMM yyyy (E)"
+        case .th: return "d MMMM yyyy (E)"
+        case .id: return "d MMMM yyyy (E)"
+        case .vi: return "d MMMM yyyy (E)"
+        case .en: return "MMMM d, yyyy (E)"
+        }
+    }
 }
 
 enum AudioPrefs {
@@ -1418,41 +1843,6 @@ struct WidgetSharedPayload: Codable {
     let backgroundFile: String
 }
 
-enum BubbleTag: String, CaseIterable, Codable, Hashable, Identifiable {
-    case happy
-    case sad
-    case anger
-    case fun
-    case tired
-    case hazy
-    case wish
-
-    var id: String { rawValue }
-
-    var label: String {
-        if L.isEn {
-            switch self {
-            case .happy: return "Joy"
-            case .sad: return "Sad"
-            case .anger: return "Anger"
-            case .fun: return "Fun"
-            case .tired: return "Tired"
-            case .hazy: return "Hazy"
-            case .wish: return "Wish"
-            }
-        } else {
-            switch self {
-            case .happy: return "うれしい"
-            case .sad: return "かなしい"
-            case .anger: return "いかり"
-            case .fun: return "たのしい"
-            case .tired: return "つかれた"
-            case .hazy: return "もやもや"
-            case .wish: return "ねがい"
-            }
-        }
-    }
-}
 
 struct Bubble: Identifiable, Equatable {
     let id = UUID()
@@ -1476,16 +1866,65 @@ struct Bubble: Identifiable, Equatable {
     var bubbleColorType: BubbleColor = .pastelBlue
     // 吹き出しの三角：左向き(true) or 右向き(false)
     var tailLeft: Bool = Bool.random()
-    var tags: [BubbleTag] = []
-    var privateTags: [String] = []
+    var tags: [String] = []
+    var isPrivate: Bool = false
 }
 // 安定キーを追加
 extension Bubble {
     var stableKey: String { docId ?? id.uuidString }
 }
 
-final class PrivateTagStore: ObservableObject {
-    static let shared = PrivateTagStore()
+private struct CachedMyBubbleEntry: Codable {
+    var localId: String
+    var docId: String?
+    var message: String
+    var timestamp: Date
+    var tags: [String]
+    var isPrivate: Bool
+    var userId: String?
+
+    enum CodingKeys: String, CodingKey {
+        case localId, docId, message, timestamp, tags, isPrivate, userId
+        case privateTags // 旧データ互換用
+    }
+
+    init(localId: String, docId: String?, message: String, timestamp: Date, tags: [String], isPrivate: Bool, userId: String?) {
+        self.localId = localId
+        self.docId = docId
+        self.message = message
+        self.timestamp = timestamp
+        self.tags = tags
+        self.isPrivate = isPrivate
+        self.userId = userId
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        localId = try c.decode(String.self, forKey: .localId)
+        docId = try c.decodeIfPresent(String.self, forKey: .docId)
+        message = try c.decode(String.self, forKey: .message)
+        timestamp = try c.decode(Date.self, forKey: .timestamp)
+        let baseTags = (try? c.decode([String].self, forKey: .tags)) ?? []
+        let oldPrivateTags = (try? c.decode([String].self, forKey: .privateTags)) ?? []
+        tags = Array(Set(baseTags + oldPrivateTags))
+        isPrivate = (try? c.decode(Bool.self, forKey: .isPrivate)) ?? false
+        userId = try? c.decodeIfPresent(String.self, forKey: .userId)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(localId, forKey: .localId)
+        try c.encodeIfPresent(docId, forKey: .docId)
+        try c.encode(message, forKey: .message)
+        try c.encode(timestamp, forKey: .timestamp)
+        try c.encode(tags, forKey: .tags)
+        try c.encode(isPrivate, forKey: .isPrivate)
+        try c.encodeIfPresent(userId, forKey: .userId)
+    }
+}
+
+final class TagStore: ObservableObject {
+    static let shared = TagStore()
 
     @Published private(set) var library: [String] = []
     @Published private(set) var bubbleTagsByDocId: [String: [String]] = [:]
@@ -1526,19 +1965,9 @@ final class PrivateTagStore: ObservableObject {
 
     func removeFromLibrary(_ tag: String) {
         library.removeAll { $0 == tag }
-        for key in bubbleTagsByDocId.keys {
-            let filtered = (bubbleTagsByDocId[key] ?? []).filter { $0 != tag }
-            if filtered.isEmpty {
-                bubbleTagsByDocId.removeValue(forKey: key)
-            } else {
-                bubbleTagsByDocId[key] = filtered
-            }
-        }
+        // バブルに紐づいたタグはそのまま残す（記憶画面のタグを保持）
         persist()
         syncLibraryToCloudIfPossible()
-        for docId in bubbleTagsByDocId.keys {
-            syncTagsToCloudIfPossible(docId: docId)
-        }
     }
 
     func moveTag(_ tag: String, before target: String) {
@@ -1671,27 +2100,23 @@ func relativeTime(from date: Date) -> String {
     let seconds = Int(now.timeIntervalSince(date))
     let minutes = seconds / 60
     let hours = minutes / 60
-    let isEn = L.isEn
+    if minutes < 1       { return L.justNow }
+    if minutes < 10      { return L.aFewMinutesAgo }
+    if minutes < 30      { return L.tenMinutesAgo }
+    if minutes < 60      { return L.thirtyMinutesAgo }
 
-    // 1時間以内
-    if minutes < 1       { return isEn ? "Just now"      : "たった今" }
-    if minutes < 10      { return isEn ? "A few min ago"  : "数分前" }
-    if minutes < 30      { return isEn ? "10 min ago"     : "10分前" }
-    if minutes < 60      { return isEn ? "30 min ago"     : "30分前" }
-
-    // 当日
-    if hours < 2         { return isEn ? "1 hour ago"     : "1時間前" }
-    if hours < 4         { return isEn ? "2 hours ago"    : "2時間前" }
-    if hours < 8         { return isEn ? "4 hours ago"    : "4時間前" }
-    if hours < 24        { return isEn ? "Today"          : "今日" }
+    if hours < 2         { return L.oneHourAgo }
+    if hours < 4         { return L.twoHoursAgo }
+    if hours < 8         { return L.fourHoursAgo }
+    if hours < 24        { return L.today }
 
     // 過去
     let calendar = Calendar.current
     let dayDiff = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: now)).day ?? 0
-    if dayDiff <= 1      { return isEn ? "Yesterday"      : "昨日" }
-    if dayDiff <= 6      { return isEn ? "\(dayDiff) days ago" : "\(dayDiff)日前" }
-    if dayDiff <= 9      { return isEn ? "1 week ago"     : "1週間前" }
-    return isEn ? "Over a week ago" : "1週間以上前"
+    if dayDiff <= 1      { return L.yesterday }
+    if dayDiff <= 6      { return L.daysAgo(dayDiff) }
+    if dayDiff <= 9      { return L.oneWeekAgo }
+    return L.overAWeekAgo
 }
 func formattedDate2(from date: Date) -> String {
     let formatter = DateFormatter()
@@ -1835,56 +2260,69 @@ struct HeartShape: Shape {
 
 // MARK: - 背景タイプ
 enum BackgroundType: String, CaseIterable, Identifiable {
-    case sunset = "海岸"
-    case forest = "森"
-    case stars = "大空"
-    case desert = "砂漠"
-    case city = "町"
-    case seafloor = "海底"
-    case sakura = "桜"
-    case snowycity = "雪の町"
-    case beach = "浜辺"         // 🌊 追加
-    case urban = "都会"         // 🏙️ 追加
+    case sunset = "水平線"
+    case desert = "一本道"
+    case beach = "カフェ"
+    case forest = "木漏れ日"
+    case city = "鳥居"
+    case urban = "ベランダ"
+    case stars = "風車と丘"
+    case sakura = "桜と水鏡"
+    case snowycity = "雪と街灯"
 
     var id: String { rawValue }
 
     var displayName: String {
-        switch self {
-        case .sunset:    return L.isEn ? "Coast"      : "海岸"
-        case .forest:    return L.isEn ? "Forest"     : "森"
-        case .stars:     return L.isEn ? "Sky"        : "大空"
-        case .desert:    return L.isEn ? "Desert"     : "砂漠"
-        case .city:      return L.isEn ? "Town"       : "町"
-        case .seafloor:  return L.isEn ? "Seafloor"   : "海底"
-        case .sakura:    return L.isEn ? "Sakura"     : "桜"
-        case .snowycity: return L.isEn ? "Snowy Town" : "雪の町"
-        case .beach:     return L.isEn ? "Beach"      : "浜辺"
-        case .urban:     return L.isEn ? "Urban"      : "都会"
-        }
+        L.backgroundName(self)
     }
 
     var icon: String {
         switch self {
+        case .sunset:     return "sun.max"
+        case .desert:     return "signpost.right"
+        case .beach:      return "cup.and.saucer.fill"
         case .forest:     return "leaf"
-        case .sakura:     return "tree.fill"
-        case .seafloor:   return "water.waves"
-        case .desert:     return "sun.max"
-        case .sunset:     return "sunset"
-        case .snowycity:  return "snow"
-        case .stars:      return "star"
         case .city:       return "house"
-        case .beach:      return "sunset"           // 🆕 浜辺のアイコン
-        case .urban:      return "building.2.fill"    // 🆕 都会のアイコン
+        case .urban:      return "building.2.fill"
+        case .stars:      return "wind"
+        case .sakura:     return "tree.fill"
+        case .snowycity:  return "snow"
         }
     }
 }
 
 extension BackgroundType {
+    static let legacyRawValueMap: [String: BackgroundType] = [
+        "海岸": .sunset,
+        "水平線": .sunset,
+        "砂漠": .desert,
+        "一本道": .desert,
+        "浜辺": .beach,
+        "カフェ": .beach,
+        "森": .forest,
+        "木漏れ日": .forest,
+        "町": .city,
+        "鳥居": .city,
+        "都会": .urban,
+        "ベランダ": .urban,
+        "大空": .stars,
+        "風車と丘": .stars,
+        "桜": .sakura,
+        "桜と水鏡": .sakura,
+        "雪の町": .snowycity,
+        "雪と街灯": .snowycity,
+        "海底": .sunset
+    ]
+
+    static func migrated(from raw: String?) -> BackgroundType? {
+        guard let raw else { return nil }
+        return BackgroundType(rawValue: raw) ?? legacyRawValueMap[raw]
+    }
+
     var bgmFileName: String? {
         switch self {
         case .forest:     return "bgm_forest"
         case .sakura:     return "bgm_cave"
-        case .seafloor:   return "bgm_seafloor"
         case .desert:     return "bgm_desert"
         case .sunset:     return "bgm_sunset"
         case .stars:      return "bgm_stars"
@@ -2865,14 +3303,7 @@ enum ShapeType: String, CaseIterable, Identifiable {
     case snowflake = "雪の結晶"
     var id: String { rawValue }
     var displayName: String {
-        switch self {
-        case .glossyBubble: return L.isEn ? "Bubble"    : "バブル"
-        case .simpleBubble: return L.isEn ? "Round"     : "丸型"
-        case .speechBubble: return L.isEn ? "Speech"    : "吹き出し"
-        case .heart:        return L.isEn ? "Heart"     : "ハート"
-        case .star:         return L.isEn ? "Star"      : "星型"
-        case .snowflake:    return L.isEn ? "Snowflake" : "雪の結晶"
-        }
+        L.shapeName(self)
     }
     var icon: String {
         switch self {
@@ -2913,24 +3344,7 @@ enum BubbleColor: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 
     var displayName: String {
-        switch self {
-        case .pastelBlue:   return L.isEn ? "Sky Blue"  : "スカイブルー"
-        case .pastelPink:   return L.isEn ? "Pink"      : "ピンク"
-        case .pastelPurple: return L.isEn ? "Lavender"  : "ラベンダー"
-        case .pastelGreen:  return L.isEn ? "Mint"      : "ミント"
-        case .pastelOrange: return L.isEn ? "Peach"     : "ピーチ"
-        case .pastelYellow: return L.isEn ? "Lemon"     : "レモン"
-        case .pastelRed:    return L.isEn ? "Cherry"    : "チェリー"
-        case .pastelMint:   return L.isEn ? "Turquoise" : "ターコイズ"
-        case .pastelTeal:   return L.isEn ? "Emerald"   : "エメラルド"
-        case .pastelGray:   return L.isEn ? "Gray"      : "グレー"
-        case .pastelBeige:  return L.isEn ? "Beige"     : "ベージュ"
-        case .pastelNavy:   return L.isEn ? "Navy"      : "ネイビー"
-        case .pastelCoral:  return L.isEn ? "Coral"     : "コーラル"
-        case .pastelOlive:  return L.isEn ? "Olive"     : "オリーブ"
-        case .black:        return L.isEn ? "Black"     : "ブラック"
-        case .white:        return L.isEn ? "White"     : "ホワイト"
-        }
+        L.bubbleColorName(self)
     }
 
     var color: Color {
@@ -3312,49 +3726,468 @@ private enum DiaryFilter: String, CaseIterable, Identifiable {
 // ★ 編集用の簡易シート
 private struct EditBubbleSheet: View {
     @Binding var text: String
+    @Binding var selectedTags: Set<String>
+    @Binding var isPrivatePost: Bool
     var onCancel: () -> Void
     var onSave: () -> Void
 
+    @FocusState private var isFocused: Bool
+    @FocusState private var isCustomTagFocused: Bool
+    @StateObject private var keyboard = KeyboardObserver()
+    @StateObject private var tagStore = TagStore.shared
+    @State private var editorWidth: CGFloat = 0
+    @State private var committedEditorText: String = ""
+    @State private var customTagDraft = ""
+    @State private var isAddingTag = false
+
     private let maxChars = 280
+    private let maxTagChars = 20
 
     var body: some View {
-        NavigationView {
-            VStack(spacing: 12) {
-                TextEditor(text: $text)
-                    .frame(minHeight: 180)
-                    .padding(12)
-                    .background(
-                        RoundedRectangle(cornerRadius: 16).fill(Color(.systemBackground))
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16).strokeBorder(.separator, lineWidth: 1)
-                    )
-                    .onChange(of: text) { _, new in
-                        if new.count > maxChars { text = String(new.prefix(maxChars)) }
-                    }
-                    .padding(.horizontal)
-
-                HStack {
-                    Text("\(text.count)/\(maxChars)")
-                        .font(.footnote)
-                        .foregroundStyle(text.count >= maxChars ? .red : .secondary)
-                    Spacer()
-                }
-                .padding(.horizontal)
-
-                Spacer()
+        ZStack {
+            ZStack {
+                RPGBackdrop()
+                    .brightness(0.02)
+                LinearGradient(
+                    colors: [
+                        Color.black.opacity(0.26),
+                        Color.black.opacity(0.54)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
             }
-            .navigationTitle(L.editPost)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(L.cancel, action: onCancel)
+            .ignoresSafeArea()
+
+            Color.black.opacity(0.18)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    if keyboard.height > 0 {
+                        dismissKeyboard()
+                    } else {
+                        requestClose()
+                    }
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(L.save, action: onSave).bold()
+
+            GeometryReader { geo in
+                let isCompact = max(geo.size.width, geo.size.height) <= 667
+                let keyboardUp = keyboard.height > 0
+                let panelWidth = min(680, geo.size.width - 32)
+                let keyboardInset = max(0, keyboard.height)
+                let availableHeight = geo.size.height - keyboardInset
+                let panelMaxHeight = max(360, min(geo.size.height - 110, availableHeight - 20))
+                let topPadding: CGFloat = keyboardUp ? 18 : 70
+                let bottomPadding: CGFloat = keyboardUp ? 12 : 24
+                let minEditorHeight: CGFloat = isCompact ? 120 : 164
+                let maxEditorHeight = max(minEditorHeight, panelMaxHeight - (isCompact ? 290 : 340))
+                let editorTextForHeight = isFocused ? committedEditorText : text
+                let dynamicEditorHeight = isFocused
+                    ? minEditorHeight
+                    : editorHeight(
+                        text: editorTextForHeight,
+                        width: editorWidth,
+                        isCompact: isCompact,
+                        minHeight: minEditorHeight,
+                        maxHeight: maxEditorHeight
+                    )
+
+                VStack(spacing: 14) {
+                    RPGWindow(
+                        title: L.editPost,
+                        contentScrimOpacity: 0.0,
+                        trailing: {
+                            CloseButton(action: requestClose)
+                        },
+                        content: {
+                            ScrollView(showsIndicators: false) {
+                                VStack(alignment: .leading, spacing: 12) {
+                                    Text(L.refineWhisperHint)
+                                        .font(.custom("ZenMaruGothic-Regular", size: 12))
+                                        .foregroundStyle(.white.opacity(0.58))
+
+                                    editorPanel(dynamicEditorHeight: dynamicEditorHeight, isCompact: isCompact)
+                                    privacyPanel(isCompact: isCompact)
+                                    tagsPanel(isCompact: isCompact)
+
+                                    VStack(spacing: isCompact ? 4 : 5) {
+                                        GeometryReader { g in
+                                            let progress = min(Double(text.count) / Double(maxChars), 1.0)
+                                            ZStack(alignment: .leading) {
+                                                RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.15))
+                                                RoundedRectangle(cornerRadius: 4)
+                                                    .fill(Color.white.opacity(0.95))
+                                                    .frame(width: g.size.width * progress)
+                                            }
+                                        }
+                                        .frame(height: isCompact ? 4 : 5)
+
+                                        HStack(spacing: isCompact ? 8 : 10) {
+                                            Text("\(text.count)/\(maxChars)")
+                                                .font(.footnote)
+                                                .monospacedDigit()
+                                                .foregroundStyle(text.count >= maxChars ? .red : .white.opacity(0.8))
+                                                .frame(width: 58, alignment: .trailing)
+
+                                            Spacer()
+
+                                            Button { dismissKeyboard() } label: {
+                                                Label(L.hideKeyboard, systemImage: "keyboard.chevron.compact.down")
+                                                    .labelStyle(.iconOnly)
+                                                    .imageScale(.medium)
+                                                    .foregroundStyle(.white.opacity(0.9))
+                                                    .padding(isCompact ? 4 : 6)
+                                            }
+                                            .buttonStyle(.plain)
+
+                                            Button {
+                                                dismissKeyboard()
+                                                onSave()
+                                            } label: {
+                                                HStack(spacing: isCompact ? 6 : 8) {
+                                                    Image(systemName: "checkmark")
+                                                    Text(L.save)
+                                                        .font(AppFont.body)
+                                                        .fontWeight(.semibold)
+                                                }
+                                                .padding(.horizontal, isCompact ? 14 : 16)
+                                                .padding(.vertical, isCompact ? 7 : 9)
+                                                .whisperSendButtonGlass(isActive: !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                                                .foregroundStyle(.white)
+                                            }
+                                            .buttonStyle(.plain)
+                                            .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                                            .opacity(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.5 : 1)
+                                        }
+                                    }
+                                }
+                            }
+                            .scrollDismissesKeyboard(.interactively)
+                            .padding(10)
+                            .frame(maxWidth: panelWidth, maxHeight: .infinity, alignment: .top)
+                            .frame(maxWidth: panelWidth)
+                        }
+                    )
+                    .frame(maxWidth: panelWidth, maxHeight: panelMaxHeight, alignment: .top)
+
+                    Spacer(minLength: keyboardUp ? 4 : 24)
+                }
+                .padding(.horizontal, 12)
+                .padding(.top, topPadding)
+                .padding(.bottom, bottomPadding)
+                .animation(.easeInOut(duration: 0.25), value: keyboardUp)
+            }
+        }
+        .presentationBackground(.clear)
+        .ignoresSafeArea(.keyboard)
+        .onAppear {
+            committedEditorText = text
+            isAddingTag = !selectedTags.isEmpty
+        }
+    }
+
+    private func editorPanel(dynamicEditorHeight: CGFloat, isCompact: Bool) -> some View {
+        ZStack(alignment: .topLeading) {
+            TextEditor(text: $text)
+                .font(.custom("ZenMaruGothic-Regular", size: 16))
+                .focused($isFocused)
+                .tint(.white)
+                .frame(height: dynamicEditorHeight)
+                .padding(isCompact ? 10 : 12)
+                .foregroundColor(.white)
+                .scrollContentBackground(.hidden)
+                .onChange(of: text) { _, new in
+                    if new.count > maxChars { text = String(new.prefix(maxChars)) }
+                }
+
+            if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Text(L.postPlaceholder)
+                    .font(.custom("ZenMaruGothic-Regular", size: 16))
+                    .foregroundStyle(.white.opacity(0.45))
+                    .padding(.top, isCompact ? 16 : 20)
+                    .padding(.leading, isCompact ? 14 : 18)
+                    .allowsHitTesting(false)
+            }
+        }
+        .background(
+            GeometryReader { proxy in
+                Color.clear
+                    .onAppear { editorWidth = proxy.size.width }
+                    .onChange(of: proxy.size.width) { _, newWidth in
+                        editorWidth = newWidth
+                    }
+            }
+        )
+        .editSheetSurface()
+    }
+
+    private func privacyPanel(isCompact: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            editSectionTitle(L.visibility)
+            HStack(spacing: 10) {
+                privacyChip(title: L.public, systemImage: "lock.open", isSelected: !isPrivatePost) {
+                    isPrivatePost = false
+                }
+                privacyChip(title: L.private, systemImage: "lock.fill", isSelected: isPrivatePost) {
+                    isPrivatePost = true
+                }
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(isCompact ? 12 : 14)
+        .editSheetSurface()
+    }
+
+    private func tagsPanel(isCompact: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            editSectionTitle(L.tags)
+
+            if !tagStore.library.isEmpty || !selectedTags.isEmpty {
+                FlexibleTagWrap(
+                    tags: Array(Set(tagStore.library + Array(selectedTags))).sorted(),
+                    selectedTags: $selectedTags
+                )
+            }
+
+            if isAddingTag {
+                HStack(spacing: 8) {
+                    TextField(L.addQuietLabel, text: $customTagDraft)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled(true)
+                        .focused($isCustomTagFocused)
+                        .font(.custom("ZenMaruGothic-Regular", size: 13))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        .background(
+                            Capsule(style: .continuous)
+                                .fill(Color.white.opacity(0.06))
+                        )
+                        .overlay(
+                            Capsule(style: .continuous)
+                                .stroke(Color.white.opacity(0.14), lineWidth: 0.8)
+                        )
+                        .onChange(of: customTagDraft) { _, newValue in
+                            if newValue.count > maxTagChars {
+                                customTagDraft = String(newValue.prefix(maxTagChars))
+                            }
+                        }
+
+                    Button(action: addTag) {
+                        Image(systemName: "plus")
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+                            .background(
+                                Capsule(style: .continuous)
+                                    .fill(Color.white.opacity(0.08))
+                            )
+                            .overlay(
+                                Capsule(style: .continuous)
+                                    .stroke(Color.white.opacity(0.16), lineWidth: 0.8)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(customTagDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .opacity(customTagDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.5 : 1)
+                }
+            }
+
+            Button {
+                isAddingTag = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                    isCustomTagFocused = true
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "plus.circle.fill")
+                    Text(L.addTag)
+                        .font(.custom("ZenMaruGothic-Regular", size: 12))
+                }
+                .foregroundStyle(.white.opacity(0.88))
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(isCompact ? 12 : 14)
+        .editSheetSurface()
+    }
+
+    private func editSectionTitle(_ title: String) -> some View {
+        Text(title)
+            .font(.custom("ZenMaruGothic-Regular", size: 11))
+            .foregroundStyle(.white.opacity(0.56))
+            .tracking(0.3)
+    }
+
+    private func privacyChip(title: String, systemImage: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 12, weight: .medium))
+                Text(title)
+                    .font(.custom("ZenMaruGothic-Regular", size: 11))
+            }
+            .foregroundStyle(isSelected ? Color.white : .white.opacity(0.82))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(
+                Capsule(style: .continuous)
+                    .fill(isSelected ? unifiedSelectionFill(true) : Color.white.opacity(0.06))
+            )
+            .overlay(
+                Capsule(style: .continuous)
+                    .stroke(isSelected ? unifiedSelectionStroke(true) : Color.white.opacity(0.14), lineWidth: isSelected ? 1.25 : 0.8)
+            )
+            .shadow(color: unifiedSelectionShadow(isSelected), radius: 10, y: 0)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private struct FlexibleTagWrap: View {
+        let tags: [String]
+        @Binding var selectedTags: Set<String>
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(rows, id: \.self) { row in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(row, id: \.self) { tag in
+                                let selected = selectedTags.contains(tag)
+                                Button {
+                                    if selected {
+                                        selectedTags.remove(tag)
+                                    } else {
+                                        selectedTags.insert(tag)
+                                    }
+                                } label: {
+                                    Text(tag)
+                                        .font(.roundedUI(11))
+                                        .fontWeight(selected ? .bold : .regular)
+                                        .foregroundStyle(selected ? Color.white : .white.opacity(0.82))
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 7)
+                                        .background(
+                                            Capsule(style: .continuous)
+                                                .fill(selected ? unifiedSelectionFill(true) : Color.white.opacity(0.06))
+                                        )
+                                        .overlay(
+                                            Capsule(style: .continuous)
+                                                .stroke(selected ? unifiedSelectionStroke(true) : Color.white.opacity(0.14), lineWidth: selected ? 1.25 : 0.8)
+                                        )
+                                        .shadow(color: unifiedSelectionShadow(selected), radius: 10, y: 0)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.horizontal, 2)
+                    }
                 }
             }
         }
+
+        private var rows: [[String]] {
+            stride(from: 0, to: tags.count, by: 4).map { start in
+                Array(tags[start..<min(start + 4, tags.count)])
+            }
+        }
+    }
+
+    private func addTag() {
+        guard let created = tagStore.addToLibrary(customTagDraft) else { return }
+        selectedTags.insert(created)
+        customTagDraft = ""
+        isAddingTag = true
+    }
+
+    private func dismissKeyboard() {
+        committedEditorText = text
+        isFocused = false
+        isCustomTagFocused = false
+        forceEndEditing()
+    }
+
+    private func requestClose() {
+        forceEndEditing()
+        onCancel()
+    }
+
+    private func forceEndEditing() {
+        isFocused = false
+        isCustomTagFocused = false
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),
+                                        to: nil, from: nil, for: nil)
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+            .forEach { $0.endEditing(true) }
+    }
+
+    private func editorHeight(text: String, width: CGFloat, isCompact: Bool, minHeight: CGFloat, maxHeight: CGFloat) -> CGFloat {
+        guard width > 0 else { return minHeight }
+        let horizontalPadding: CGFloat = isCompact ? 20 : 24
+        let textViewportWidth = max(width - horizontalPadding, 0)
+        let verticalPadding: CGFloat = isCompact ? 22 : 28
+        let desiredHeight = measuredTextHeight(
+            for: text.isEmpty ? " " : text,
+            width: textViewportWidth,
+            font: editorUIFont
+        ) + verticalPadding
+        return min(max(desiredHeight, minHeight), maxHeight)
+    }
+
+    private func measuredTextHeight(for text: String, width: CGFloat, font: UIFont) -> CGFloat {
+        let bounds = (text as NSString).boundingRect(
+            with: CGSize(width: width, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: [.font: font],
+            context: nil
+        )
+        return ceil(bounds.height)
+    }
+
+    private var editorUIFont: UIFont {
+        UIFont(name: "ZenMaruGothic-Regular", size: 16) ?? .systemFont(ofSize: 16)
+    }
+}
+
+private struct EditSheetSurfaceModifier: ViewModifier {
+    private let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+
+    func body(content: Content) -> some View {
+        content
+            .background(
+                shape.fill(
+                    LinearGradient(
+                        colors: [
+                            Color(.sRGB, red: 0.08, green: 0.12, blue: 0.20, opacity: 0.94),
+                            Color(.sRGB, red: 0.05, green: 0.08, blue: 0.15, opacity: 0.90)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+            )
+            .overlay(
+                shape.stroke(
+                    LinearGradient(
+                        colors: [
+                            .white.opacity(0.20),
+                            .white.opacity(0.08)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 0.9
+                )
+            )
+            .shadow(color: .black.opacity(0.32), radius: 14, y: 8)
+    }
+}
+
+private extension View {
+    func editSheetSurface() -> some View {
+        modifier(EditSheetSurfaceModifier())
     }
 }
 
@@ -3765,7 +4598,8 @@ struct DiaryOverlayView: View {
     let likedDocIds: Set<String>
     let blockedUserIds: Set<String>
     let onDelete: (Bubble) -> Void
-    var onEdited: ((Bubble, String) -> Void)? = nil
+    var onEdited: ((Bubble, String, [String], Bool) -> Void)? = nil
+    var onTogglePrivate: ((Bubble) -> Void)? = nil
     var onBlock: ((String) -> Void)? = nil
     var onHidePost: ((String) -> Void)? = nil
     var phase: BubbleSNSView.DayPhase = .from()
@@ -3798,14 +4632,13 @@ struct DiaryOverlayView: View {
     @State private var groupedItemCount: Int = 0
     @State private var hasMoreDiaryRows: Bool = false
     @State private var displayLimit: Int = 120
-    @State private var selectedTagFilters: Set<BubbleTag> = []
-    @State private var selectedPrivateTagFilters: Set<String> = []
-    @State private var draggedDiaryPrivateTag: String?
+    @State private var selectedTagFilters: Set<String> = []
+
     private let diaryPageSize: Int = 120
     var hasMoreRemoteRows: Bool = false
     var isLoadingRemoteRows: Bool = false
     var onLoadMoreRemote: (() -> Void)? = nil
-    @StateObject private var privateTagStore = PrivateTagStore.shared
+    @StateObject private var tagStore = TagStore.shared
 
     // 検索＆カレンダー
     @State private var searchQuery = ""
@@ -3818,6 +4651,8 @@ struct DiaryOverlayView: View {
     // 編集シート
     @State private var editTarget: Bubble? = nil
     @State private var editText = ""
+    @State private var editSelectedTags: Set<String> = []
+    @State private var editIsPrivate = false
     @State private var confirmAction: ConfirmAction? = nil
 
     // 通報・ブロック
@@ -3857,7 +4692,8 @@ struct DiaryOverlayView: View {
         isLoadingRemoteRows: Bool = false,
         onLoadMoreRemote: (() -> Void)? = nil,
         onDelete: @escaping (Bubble) -> Void,
-        onEdited: ((Bubble, String) -> Void)? = nil,
+        onEdited: ((Bubble, String, [String], Bool) -> Void)? = nil,
+        onTogglePrivate: ((Bubble) -> Void)? = nil,
         onBlock: ((String) -> Void)? = nil,
         onHidePost: ((String) -> Void)? = nil,
         phase: BubbleSNSView.DayPhase = .from()
@@ -3871,6 +4707,7 @@ struct DiaryOverlayView: View {
         self.onLoadMoreRemote = onLoadMoreRemote
         self.onDelete = onDelete
         self.onEdited = onEdited
+        self.onTogglePrivate = onTogglePrivate
         self.onBlock = onBlock
         self.onHidePost = onHidePost
         self.phase = phase
@@ -3934,11 +4771,10 @@ struct DiaryOverlayView: View {
         let q = debouncedSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let textFiltered = q.isEmpty ? baseFiltered : baseFiltered.filter { $0.message.lowercased().contains(q) }
         let tagFiltered: [Bubble] = {
-            guard !selectedTagFilters.isEmpty || !selectedPrivateTagFilters.isEmpty else { return textFiltered }
+            guard !selectedTagFilters.isEmpty else { return textFiltered }
             return textFiltered.filter { bubble in
-                let hasPublic = !selectedTagFilters.isEmpty && !Set(bubble.tags).isDisjoint(with: selectedTagFilters)
-                let hasPrivate = !selectedPrivateTagFilters.isEmpty && !Set(bubble.privateTags).isDisjoint(with: selectedPrivateTagFilters)
-                return hasPublic || hasPrivate
+                guard bubble.isMine else { return false }
+                return !Set(bubble.tags).isDisjoint(with: selectedTagFilters)
             }
         }()
         let dateFiltered: [Bubble] = {
@@ -4005,12 +4841,17 @@ struct DiaryOverlayView: View {
                 if premiumStatus.isPremium {
                     editTarget = target
                     editText = target.message
+                    editSelectedTags = Set(target.tags)
+                    editIsPrivate = target.isPrivate
                 } else {
                     showSubscribeAlert = true
                 }
             } : nil,
             onDelete: isMine ? {
                 confirmAction = .delete(b)
+            } : nil,
+            onTogglePrivate: isMine ? { target in
+                onTogglePrivate?(target)
             } : nil,
             onUnlike: (!isMine && isLiked) ? {
                 if let id = b.docId {
@@ -4031,8 +4872,12 @@ struct DiaryOverlayView: View {
     @ViewBuilder
     private var diaryBaseLayer: some View {
         ZStack {
-            RPGBackdrop()
-                .brightness(0.06)
+            SharedOverlayBackdrop {
+                if phase == .night {
+                    diaryDriftingLights
+                    diaryNightTopGlowLayer
+                }
+            }
             // ===== 時間帯の世界観オーバーレイ =====
             diaryPhaseAtmosphere
                 .ignoresSafeArea()
@@ -4055,7 +4900,6 @@ struct DiaryOverlayView: View {
                         diaryMorningDawnBand
                     }
                     if phase == .daytime {
-                        diaryDaytimeSunbeam
                         diaryDaytimeDustParticles
                     }
                     if phase == .evening {
@@ -4129,6 +4973,22 @@ struct DiaryOverlayView: View {
         }
     }
 
+    private var diaryNightTopGlowLayer: some View {
+        diaryTopBreathingGlow
+            .frame(height: 280)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .mask(
+                LinearGradient(
+                    colors: [.white, .white.opacity(0.96), .white.opacity(0.42), .clear],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: 280)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            )
+            .allowsHitTesting(false)
+    }
+
     var body: some View {
         AnyView(diaryReactiveLayer)
         // === カレンダーポップアップ ===
@@ -4172,19 +5032,29 @@ struct DiaryOverlayView: View {
         }
 
         // 編集シート
-        .sheet(item: $editTarget) { target in
+        .fullScreenCover(item: $editTarget) { target in
             EditBubbleSheet(
                 text: $editText,
+                selectedTags: $editSelectedTags,
+                isPrivatePost: $editIsPrivate,
                 onCancel: { editTarget = nil },
                 onSave: {
                     guard let id = target.docId else { editTarget = nil; return }
                     let newText = editText.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !newText.isEmpty else { editTarget = nil; return }
+                    let newTags = Array(editSelectedTags).sorted()
+                    let newIsPrivate = editIsPrivate
 
-                    FirestoreService.updateMessage(docId: id, newMessage: newText) { result in
+                    FirestoreService.updateBubble(
+                        docId: id,
+                        newMessage: newText,
+                        tags: newTags,
+                        isPrivate: newIsPrivate
+                    ) { result in
                         switch result {
                         case .success:
-                            onEdited?(target, newText)
+                            TagStore.shared.setTags(newTags, for: id)
+                            onEdited?(target, newText, newTags, newIsPrivate)
                             editTarget = nil
                         case .failure(let err):
                             print("update error:", err)
@@ -4365,11 +5235,7 @@ struct DiaryOverlayView: View {
                 resetDiaryPaging()
                 refreshGroupedCache()
             }
-            .onChange(of: selectedPrivateTagFilters) { _, _ in
-                resetDiaryPaging()
-                refreshGroupedCache()
-            }
-            .onChange(of: privateTagStore.bubbleTagsByDocId) { _, _ in
+            .onChange(of: tagStore.bubbleTagsByDocId) { _, _ in
                 resetDiaryPaging()
                 refreshGroupedCache()
             }
@@ -4416,13 +5282,7 @@ struct DiaryOverlayView: View {
                     ],
                     startPoint: .top, endPoint: .bottom
                 )
-                // ビネット（四隅を暗く）
-                RadialGradient(
-                    colors: [.clear, Color.black.opacity(0.32)],
-                    center: .init(x: 0.5, y: 0.30),
-                    startRadius: 80,
-                    endRadius: 500
-                )
+                Color.black.opacity(0.10)
 
             // ── 夕方：落ち着いた暖色 ──
             case .evening:
@@ -4450,32 +5310,7 @@ struct DiaryOverlayView: View {
 
             // ── 夜：暗すぎない夜気 ──
             case .night:
-                Color.black.opacity(0.23)
-                LinearGradient(
-                    colors: [
-                        Color(red: 0.06, green: 0.09, blue: 0.17).opacity(0.26),
-                        Color(red: 0.03, green: 0.04, blue: 0.10).opacity(0.20),
-                    ],
-                    startPoint: .top, endPoint: .bottom
-                )
-                // 電灯の光（上からぼんやり）
-                RadialGradient(
-                    colors: [
-                        Color(red: 0.95, green: 0.80, blue: 0.55).opacity(0.18),
-                        Color(red: 0.82, green: 0.66, blue: 0.42).opacity(0.07),
-                        .clear
-                    ],
-                    center: .init(x: 0.5, y: 0.0),
-                    startRadius: 10,
-                    endRadius: 480
-                )
-                // ビネット
-                RadialGradient(
-                    colors: [.clear, Color.black.opacity(0.24)],
-                    center: .init(x: 0.5, y: 0.22),
-                    startRadius: 120,
-                    endRadius: 600
-                )
+                EmptyView()
             }
         }
     }
@@ -4636,7 +5471,21 @@ struct DiaryOverlayView: View {
             .allowsHitTesting(false)
 
         case .night:
-            EmptyView()
+            RadialGradient(
+                colors: [
+                    Color(red: 0.98, green: 0.99, blue: 1.0).opacity(0.62 + (0.22 * boost)),
+                    Color(red: 0.78, green: 0.86, blue: 1.0).opacity(0.34 + (0.12 * boost)),
+                    Color(red: 0.48, green: 0.62, blue: 0.92).opacity(0.14 + (0.07 * boost)),
+                    .clear
+                ],
+                center: .init(x: 0.5, y: 0.01),
+                startRadius: 6,
+                endRadius: 420 + (74 * boost)
+            )
+            .blur(radius: 4.4)
+            .blendMode(.screen)
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
         }
     }
 
@@ -4844,34 +5693,22 @@ struct DiaryOverlayView: View {
                 let w = size.width
                 let h = size.height
 
-                // 光の領域（sunbeam と同じパラメータから算出）
-                let halfBeam: CGFloat = 0.15
-                let botCenter = beamSeedX - beamSeedTilt
-                let topL  = max(0, beamSeedX - halfBeam)
-                let topR  = min(1, beamSeedX + halfBeam)
-                let botL  = max(0, botCenter - halfBeam * 1.3)
-                let botR  = min(1, botCenter + halfBeam * 1.3)
-
                 let count = 50
                 for i in 0..<count {
                     let seed = Double(i) / Double(count)
                     let speed = 0.04 + seed.truncatingRemainder(dividingBy: 0.13)
                     let pSize: CGFloat = CGFloat(1.0 + sin(seed * 47) * 1.4 + 0.8)
 
-                    // 上から下へゆっくり落下（各粒子ごとに速度差）
+                    // 上から下へゆっくり落下
                     let rawY = (seed + t * speed * 0.10).truncatingRemainder(dividingBy: 1.0)
                     let yPos = rawY * h * 1.2 - h * 0.1
 
-                    // 光の台形内のX範囲を補間
-                    let progress = rawY
-                    let leftEdge  = topL + (botL - topL) * progress
-                    let rightEdge = topR + (botR - topR) * progress
-                    // シード値で光の幅内に分布
+                    // 画面全体に分布
                     let xRatio = (sin(seed * 73.0 + 0.5) * 0.5 + 0.5)
                     let sway = sin(t * speed * 1.8 + seed * 50) * w * 0.025
-                    let xPos = (leftEdge + (rightEdge - leftEdge) * xRatio) * w + sway
+                    let xPos = xRatio * w + sway
 
-                    // 明滅（ゆっくりしたsin波で自然に）
+                    // 明滅
                     let flicker = 0.5 + 0.5 * sin(t * 1.4 + seed * 30)
                     let brightness = (0.35 + sin(seed * 23) * 0.25) * flicker
 
@@ -5101,7 +5938,16 @@ struct DiaryOverlayView: View {
                 ]
             )
         case .night:
-            return (1.0, [])
+            return (
+                0.34,
+                [
+                    (0.22, 0.20, 120, 14, 12, 0.20, 0.5, 0.015, 0.060),
+                    (0.52, 0.28, 136, 16, 13, 0.18, 1.8, 0.014, 0.056),
+                    (0.76, 0.18, 118, 15, 11, 0.22, 3.3, 0.015, 0.060),
+                    (0.34, 0.54, 108, 12, 10, 0.16, 2.6, 0.012, 0.046),
+                    (0.68, 0.62, 114, 13, 11, 0.17, 4.1, 0.012, 0.048),
+                ]
+            )
         }
     }
 
@@ -5195,7 +6041,7 @@ struct DiaryOverlayView: View {
 
             Canvas { ctx, size in
                 // 上部の柔らかな発光源
-                let topGlowAlpha = 0.08 + beat * 0.07
+                let topGlowAlpha = 0.05 + beat * 0.05
                 let topGlowR = size.width * (0.62 + beat * 0.06)
                 let topRect = CGRect(
                     x: size.width * 0.5 - topGlowR,
@@ -5225,7 +6071,7 @@ struct DiaryOverlayView: View {
                     let sway = sin(t * (0.36 + p * 0.22) + p * 5.5) * size.width * 0.045
                     let width = size.width * CGFloat(0.20 - p * 0.02)
                     let localPulse = (sin(t * (0.95 + p * 0.28) + p * 7.0) + 1.0) / 2.0
-                    let alpha = 0.035 + 0.11 * localPulse
+                    let alpha = 0.022 + 0.075 * localPulse
 
                     let bandRect = CGRect(
                         x: xBase + sway - width * 0.5,
@@ -5253,7 +6099,7 @@ struct DiaryOverlayView: View {
         }
         .blur(radius: 8.0)
         .blendMode(.screen)
-        .opacity(0.86 + pulseBrightness * 0.12)
+        .opacity(0.24 + pulseBrightness * 0.04)
         .ignoresSafeArea()
         .allowsHitTesting(false)
     }
@@ -5345,38 +6191,14 @@ struct DiaryOverlayView: View {
         }
         .blur(radius: 5.5)
         .blendMode(.screen)
-        .opacity(0.88)
+        .opacity(0.24)
         .ignoresSafeArea()
         .allowsHitTesting(false)
     }
 
-    // 夜専用: 記憶に潜るような上明るめ・下暗めグラデーション
+    // 夜専用: 旧グラデーションは使わず、黒の透過だけに寄せる
     private var diaryNightDiveGradient: some View {
-        ZStack {
-            LinearGradient(
-                colors: [
-                    Color(red: 0.18, green: 0.24, blue: 0.48).opacity(0.46),
-                    Color(red: 0.04, green: 0.06, blue: 0.18).opacity(0.74),
-                    Color(red: 0.01, green: 0.02, blue: 0.08).opacity(0.90),
-                    Color(red: 0.00, green: 0.00, blue: 0.02).opacity(0.98),
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-
-            // 上部の丸い光だまり（より極端に）
-            RadialGradient(
-                colors: [
-                    Color(red: 0.90, green: 0.95, blue: 1.0).opacity(0.66 + (0.22 * phaseTopGlowBreath)),
-                    Color(red: 0.62, green: 0.74, blue: 1.0).opacity(0.30 + (0.16 * phaseTopGlowBreath)),
-                    .clear
-                ],
-                center: .init(x: 0.5, y: 0.02),
-                startRadius: 6,
-                endRadius: 380 + (40 * phaseTopGlowBreath)
-            )
-        }
-        .blendMode(.normal)
+        Color.black.opacity(0.16)
         .ignoresSafeArea()
         .allowsHitTesting(false)
     }
@@ -5397,8 +6219,8 @@ struct DiaryOverlayView: View {
                     Path(ellipseIn: haloRect),
                     with: .radialGradient(
                         Gradient(colors: [
-                            moon.opacity(0.12 + beat * 0.05),
-                            moon.opacity(0.05),
+                            moon.opacity(0.07 + beat * 0.03),
+                            moon.opacity(0.03),
                             .clear
                         ]),
                         center: haloCenter,
@@ -5440,7 +6262,7 @@ struct DiaryOverlayView: View {
             }
         }
         .blendMode(.screen)
-        .opacity(0.82 + pulseBrightness * 0.10)
+        .opacity(0.24 + pulseBrightness * 0.03)
         .ignoresSafeArea()
         .allowsHitTesting(false)
     }
@@ -5449,27 +6271,15 @@ struct DiaryOverlayView: View {
 
     @ViewBuilder
     private func content(isCompact: Bool, isSE3: Bool, maxHeight: CGFloat) -> some View {
+        let filterColumnWidth: CGFloat = isCompact ? 120 : 140
+
         VStack(spacing: 0) {
             searchBar
             diaryTagFilterBar
             HStack(spacing: 0) {
                 filterColumn(isCompact: isCompact)
-                    .frame(width: isCompact ? 120 : 140)
+                    .frame(width: filterColumnWidth)
                     .padding(.top, listTopInset)
-                    .overlay(
-                        GeometryReader { geo in
-                            let h = geo.size.height
-                            VStack(spacing: 0) {
-                                Rectangle()
-                                    .fill(diaryInk.opacity(0.85))
-                                    .frame(width: 1, height: h)
-
-                                Spacer(minLength: 0)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .trailing)
-                        },
-                        alignment: .trailing
-                    )
 
                 if filter == .status {
                     StatusDashboard(
@@ -5527,11 +6337,11 @@ struct DiaryOverlayView: View {
                                     if isLoadingRemoteRows {
                                         ProgressView()
                                             .tint(diaryInk.opacity(0.88))
-                                        Text(L.isEn ? "Loading..." : "読み込み中...")
+                                        Text(L.loading)
                                             .font(.roundedUI(12))
                                             .foregroundStyle(diaryInk.opacity(0.9))
                                     } else {
-                                        Text(L.isEn ? "Load more" : "さらに表示")
+                                        Text(L.loadMore)
                                             .font(.roundedUI(12))
                                             .foregroundStyle(diaryInk.opacity(0.9))
                                     }
@@ -5558,7 +6368,25 @@ struct DiaryOverlayView: View {
                     .frame(maxWidth: .infinity, maxHeight: maxHeight, alignment: .topLeading)
                 }
             }
+            .padding(.top, -diaryTagDividerOverlap)
+            .overlay {
+                GeometryReader { geo in
+                    let dividerX = filterColumnWidth - (diaryTagDividerThickness / 2)
+                    let lineY = diaryTagDividerThickness / 2
+                    let lineBleed: CGFloat = 10
+
+                    Path { path in
+                        path.move(to: CGPoint(x: -lineBleed, y: lineY))
+                        path.addLine(to: CGPoint(x: geo.size.width + lineBleed, y: lineY))
+
+                        path.move(to: CGPoint(x: dividerX, y: lineY))
+                        path.addLine(to: CGPoint(x: dividerX, y: geo.size.height + diaryTagDividerOverlap))
+                    }
+                    .stroke(diaryInk.opacity(0.84), lineWidth: diaryTagDividerThickness)
+                }
+            }
             .frame(maxHeight: maxHeight)
+            .clipped()
             .simultaneousGesture(
                 TapGesture().onEnded {
                     if isSearchFocused { dismissKeyboard() }
@@ -5567,59 +6395,152 @@ struct DiaryOverlayView: View {
         }
     }
 
+    private let diaryTagDividerOverlap: CGFloat = 4
+    private let diaryTagDividerThickness: CGFloat = 1
+
+    /// タグチップの推定幅（行分割用）
+    private func estimateChipWidth(_ title: String) -> CGFloat {
+        let isAscii = title.unicodeScalars.allSatisfy { $0.value < 128 }
+        let charW: CGFloat = isAscii ? 7 : 11
+        return CGFloat(title.count) * charW + 24 + 2 // padding + stroke
+    }
+
+    private func unifiedSelectionText(_ selected: Bool) -> Color {
+        .white.opacity(selected ? 1.0 : 0.78)
+    }
+
+    private func unifiedSelectionFill(_ selected: Bool) -> Color {
+        Color.white.opacity(selected ? 0.34 : 0.08)
+    }
+
+    private func unifiedSelectionStroke(_ selected: Bool) -> Color {
+        Color.white.opacity(selected ? 0.88 : 0.14)
+    }
+
+    private func unifiedSelectionShadow(_ selected: Bool) -> Color {
+        Color.white.opacity(selected ? 0.18 : 0.0)
+    }
+
+    private func diaryTagRows(
+        tags: [String],
+        availableWidth: CGFloat
+    ) -> [[Int]] {
+        let maxW = max(availableWidth - 20, 120)
+        let spacing: CGFloat = 8
+        let allLabel = L.allTags
+        let titles: [String] = [allLabel] + tags
+
+        var result: [[Int]] = [[]]
+        var curW: CGFloat = 0
+        for i in titles.indices {
+            let w = estimateChipWidth(titles[i])
+            if curW + w > maxW && !result[result.count - 1].isEmpty {
+                result.append([])
+                curW = 0
+            }
+            result[result.count - 1].append(i)
+            curW += w + spacing
+        }
+        return result
+    }
+
+    private func diaryTagBarHeight(for availableWidth: CGFloat) -> CGFloat {
+        let tags = availableDiaryTags
+        let rows = diaryTagRows(tags: tags, availableWidth: availableWidth)
+        let normalRowCount = min(4, rows.count)
+        let hasOverflowRow = rows.count > 4
+        let visibleRowCount = normalRowCount + (hasOverflowRow ? 1 : 0)
+
+        let chipH: CGFloat = 30
+        let spacing: CGFloat = 8
+        let labelH: CGFloat = 20
+        let dividerH: CGFloat = diaryTagDividerThickness
+        let topPad: CGFloat = 6
+        let bottomPad: CGFloat = 2
+        return topPad + labelH + spacing + CGFloat(visibleRowCount) * chipH + CGFloat(max(visibleRowCount - 1, 0)) * spacing + dividerH + bottomPad
+    }
+
     private var diaryTagFilterBar: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(L.isEn ? "Tags:" : "タグ：")
-                .font(.roundedUI(11))
-                .foregroundStyle(diaryInkSoft)
-                .padding(.leading, 10)
+        GeometryReader { geo in
+            let spacing: CGFloat = 8
 
-            LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: 74), spacing: 8, alignment: .leading)],
-                alignment: .leading,
-                spacing: 8
+            let allLabel = L.allTags
+            let tags = availableDiaryTags
+
+            let rows = diaryTagRows(
+                tags: tags,
+                availableWidth: geo.size.width
+            )
+
+            let normalRows = Array(rows.prefix(4))
+            let overflowIndices = rows.dropFirst(4).flatMap { $0 }
+
+            ZStack(alignment: .bottomLeading) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(L.tagsLabel)
+                        .font(.roundedUI(11))
+                        .foregroundStyle(diaryInkSoft)
+                        .padding(.leading, 10)
+
+                    ForEach(normalRows.indices, id: \.self) { rowIdx in
+                        HStack(spacing: spacing) {
+                            ForEach(normalRows[rowIdx], id: \.self) { i in
+                                diaryTagChipByIndex(i, tags: tags, allLabel: allLabel)
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                    }
+
+                    if !overflowIndices.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: spacing) {
+                                ForEach(overflowIndices, id: \.self) { i in
+                                    diaryTagChipByIndex(i, tags: tags, allLabel: allLabel)
+                                }
+                            }
+                            .padding(.horizontal, 10)
+                        }
+                    }
+
+                    Spacer(minLength: 0)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .padding(.top, 6)
+                .padding(.bottom, 2)
+            }
+        }
+        .frame(height: diaryTagBarHeight(for: min(680, UIScreen.main.bounds.width - 32)))
+    }
+
+    /// タグバーの推定高さ（GeometryReaderに必要）
+    private var diaryTagBarEstimatedHeight: CGFloat {
+        diaryTagBarHeight(for: min(680, UIScreen.main.bounds.width - 32))
+    }
+
+    /// インデックスからタグチップビューを返す
+    @ViewBuilder
+    private func diaryTagChipByIndex(_ i: Int, tags: [String], allLabel: String) -> some View {
+        if i == 0 {
+            diaryFilterChip(
+                title: allLabel,
+                selected: selectedTagFilters.isEmpty
             ) {
-                diaryFilterChip(
-                    title: L.isEn ? "All tags" : "すべて",
-                    selected: selectedTagFilters.isEmpty && selectedPrivateTagFilters.isEmpty
-                ) {
-                    selectedTagFilters.removeAll()
-                    selectedPrivateTagFilters.removeAll()
-                }
-
-                ForEach(availableDiaryTags) { tag in
-                    let selected = selectedTagFilters.contains(tag)
-                    diaryFilterChip(title: tag.label, selected: selected) {
-                        if selected {
-                            selectedTagFilters.remove(tag)
-                        } else {
-                            selectedTagFilters.insert(tag)
-                        }
-                    }
-                }
-
-                ForEach(availableDiaryPrivateTags, id: \.self) { tag in
-                    let selected = selectedPrivateTagFilters.contains(tag)
-                    diaryFilterChip(title: tag, selected: selected, isPrivate: true, onDelete: {
-                        selectedPrivateTagFilters.remove(tag)
-                        privateTagStore.removeFromLibrary(tag)
-                    }) {
-                        if selected {
-                            selectedPrivateTagFilters.remove(tag)
-                        } else {
-                            selectedPrivateTagFilters.insert(tag)
-                        }
-                    }
+                selectedTagFilters.removeAll()
+            }
+        } else {
+            let tag = tags[i - 1]
+            let selected = selectedTagFilters.contains(tag)
+            diaryFilterChip(title: tag, selected: selected, onDelete: {
+                selectedTagFilters.remove(tag)
+                tagStore.removeFromLibrary(tag)
+            }) {
+                if selected {
+                    selectedTagFilters.remove(tag)
+                } else {
+                    selectedTagFilters.insert(tag)
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.bottom, 2)
-
-            Rectangle()
-                .fill(diaryInk.opacity(0.82))
-                .frame(height: 1.1)
         }
-        .padding(.top, 6)
     }
 
     @ViewBuilder
@@ -5628,24 +6549,24 @@ struct DiaryOverlayView: View {
             Text(title)
                 .font(.roundedUI(11))
                 .fontWeight(selected ? .bold : .regular)
-                .foregroundStyle(selected ? diaryInk : diaryInkSoft)
+                .foregroundStyle(selected ? Color.white : diaryInkSoft)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
                 .background(
                     Capsule(style: .continuous)
-                        .fill(selected ? Color.white.opacity(isPrivate ? 0.15 : 0.18) : Color.white.opacity(isPrivate ? 0.035 : 0.05))
+                        .fill(selected ? unifiedSelectionFill(true) : Color.white.opacity(isPrivate ? 0.035 : 0.05))
                 )
                 .overlay(
                     Capsule(style: .continuous)
-                        .stroke(diaryInk.opacity(selected ? 0.38 : (isPrivate ? 0.10 : 0.12)), lineWidth: selected ? 1.05 : 0.8)
+                        .stroke(selected ? unifiedSelectionStroke(true) : diaryInk.opacity(isPrivate ? 0.10 : 0.12), lineWidth: selected ? 1.25 : 0.8)
                 )
-                .shadow(color: .white.opacity(selected ? 0.05 : 0.0), radius: 8, y: 0)
+                .shadow(color: unifiedSelectionShadow(selected), radius: 10, y: 0)
         }
         .buttonStyle(.plain)
         .contextMenu {
             if let onDelete {
                 Button(role: .destructive, action: onDelete) {
-                    Label(L.isEn ? "Delete tag" : "タグを削除", systemImage: "trash")
+                    Label(L.deleteTag, systemImage: "trash")
                 }
             }
         }
@@ -5819,23 +6740,7 @@ struct DiaryOverlayView: View {
         return formatter.string(from: date)
     }
 
-    private var availableDiaryTags: [BubbleTag] {
-        let hiddenIds = HiddenPostsManager.getHiddenIds()
-        let visible = bubbles
-            .filter { bubble in
-                guard let userId = bubble.userId else { return true }
-                return !blockedUserIds.contains(userId)
-            }
-            .filter { bubble in
-                guard let docId = bubble.docId else { return true }
-                return !hiddenIds.contains(docId)
-            }
-
-        let present = Set(visible.flatMap(\.tags))
-        return BubbleTag.allCases.filter { present.contains($0) }
-    }
-
-    private var availableDiaryPrivateTags: [String] {
+    private var availableDiaryTags: [String] {
         let hiddenIds = HiddenPostsManager.getHiddenIds()
         let visible = bubbles
             .filter { bubble in
@@ -5846,14 +6751,26 @@ struct DiaryOverlayView: View {
                 return !hiddenIds.contains(docId)
             }
 
-        let present = Set(visible.flatMap { bubble in
-            var tags = bubble.privateTags
+        var latestDate: [String: Date] = [:]
+        for bubble in visible {
+            var tags = bubble.tags
             if let docId = bubble.docId {
-                tags.append(contentsOf: privateTagStore.tags(for: docId))
+                tags.append(contentsOf: tagStore.tags(for: docId))
             }
-            return tags
-        })
-        return privateTagStore.library.filter { present.contains($0) }
+            for tag in tags {
+                if let existing = latestDate[tag] {
+                    if bubble.timestamp > existing { latestDate[tag] = bubble.timestamp }
+                } else {
+                    latestDate[tag] = bubble.timestamp
+                }
+            }
+        }
+        // ライブラリのタグ順を優先、バブルにのみ存在するタグも名前順で追加
+        let librarySet = Set(tagStore.library)
+        let libraryTags = tagStore.library.filter { latestDate[$0] != nil }
+        let extraTags = latestDate.keys.filter { !librarySet.contains($0) }
+            .sorted()
+        return libraryTags + extraTags
     }
 
     // 軌跡タブは一時的に非表示（コードは残す）
@@ -6104,6 +7021,7 @@ private struct DiaryListRow: View {
     // 自分の投稿向け
     var onEdit: ((Bubble) -> Void)? = nil
     var onDelete: (() -> Void)? = nil
+    var onTogglePrivate: ((Bubble) -> Void)? = nil
     // 他人投稿の「お気に入り解除」用（isLiked のとき有効）
     var onUnlike: (() -> Void)? = nil
     // 他人投稿の「通報」用
@@ -6162,12 +7080,12 @@ private struct DiaryListRow: View {
                             .padding(.trailing, 8)
                     }
 
-                    // メタ情報（最初の頃の版）
-                    if !bubble.tags.isEmpty || !bubble.privateTags.isEmpty {
+                    // タグ表示（自分のバブルのみ）
+                    if bubble.isMine && !bubble.tags.isEmpty {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 6) {
                                 ForEach(bubble.tags, id: \.self) { tag in
-                                    Text(tag.label)
+                                    Text(tag)
                                         .font(.roundedUI(9))
                                         .foregroundStyle(.white.opacity(0.86))
                                         .padding(.horizontal, 8)
@@ -6179,22 +7097,6 @@ private struct DiaryListRow: View {
                                         .overlay(
                                             Capsule(style: .continuous)
                                                 .stroke(Color.white.opacity(0.10), lineWidth: 0.8)
-                                        )
-                                }
-
-                                ForEach(bubble.privateTags, id: \.self) { tag in
-                                    Text(tag)
-                                        .font(.roundedUI(9))
-                                        .foregroundStyle(.white.opacity(0.72))
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 4)
-                                        .background(
-                                            Capsule(style: .continuous)
-                                                .fill(Color.white.opacity(0.04))
-                                        )
-                                        .overlay(
-                                            Capsule(style: .continuous)
-                                                .stroke(Color.white.opacity(0.08), lineWidth: 0.8)
                                         )
                                 }
                             }
@@ -6230,7 +7132,12 @@ private struct DiaryListRow: View {
                             .foregroundStyle(mineLabelColor)
                             .fixedSize(horizontal: true, vertical: false)
                             .layoutPriority(1)
+                        }
 
+                        if bubble.isPrivate {
+                            Image(systemName: "lock.fill")
+                                .font(.system(size: 8.5, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.60))
                         }
 
                         Spacer(minLength: 0)
@@ -6240,6 +7147,18 @@ private struct DiaryListRow: View {
                             if bubble.isMine {
                                 if let onEdit {
                                     Button(L.edit, systemImage: "pencil") { onEdit(bubble) }
+                                }
+                                if let onTogglePrivate {
+                                    Button {
+                                        onTogglePrivate(bubble)
+                                    } label: {
+                                        Label(
+                                            bubble.isPrivate
+                                                ? L.makePublic
+                                                : L.makePrivate,
+                                            systemImage: bubble.isPrivate ? "lock.open" : "lock.fill"
+                                        )
+                                    }
                                 }
                                 if let onDelete {
                                     Button(role: .destructive) {
@@ -6352,8 +7271,9 @@ struct CustomMenuView: View {
         let isPremium = premiumStatus.isPremium
         ZStack {
             // 背景：透過率を上げて後ろのメイン画面が透けて見える
-            Color.black.opacity(OverlayStyle.modalScrimOpacity)
-                .ignoresSafeArea()
+            SharedOverlayBackdrop {
+                EmptyView()
+            }
                 .onTapGesture { close() }
 
             GeometryReader { geo in
@@ -6376,7 +7296,19 @@ struct CustomMenuView: View {
                                             columns: Array(repeating: .init(.flexible(), spacing: 15), count: 4),
                                             spacing: 15
                                         ) {
-                                            // ランダムボタン
+                                            ForEach(ShapeType.allCases.filter { $0 != .heart }) { shape in
+                                                ShapeSelectionButton(
+                                                    shape: shape,
+                                                    isSelected: !isRandomShape && shapeType == shape,
+                                                    namespace: animation
+                                                ) {
+                                                    clickSpring {
+                                                        isRandomShape = false
+                                                        shapeType = shape
+                                                    }
+                                                }
+                                            }
+
                                             VStack(spacing: 6) {
                                                 SelectableTile(isSelected: isRandomShape, action: {
                                                     clickSpring {
@@ -6395,24 +7327,11 @@ struct CustomMenuView: View {
                                                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
                                                     }
                                                 }
-                                                Text(L.isEn ? "Random" : "ランダム")
+                                                Text(L.random)
                                                     .font(AppFont.body)
                                                     .foregroundColor(.white.opacity(0.9))
                                                     .lineLimit(1)
                                                     .minimumScaleFactor(0.8)
-                                            }
-
-                                            ForEach(ShapeType.allCases.filter { $0 != .heart }) { shape in
-                                                ShapeSelectionButton(
-                                                    shape: shape,
-                                                    isSelected: !isRandomShape && shapeType == shape,
-                                                    namespace: animation
-                                                ) {
-                                                    clickSpring {
-                                                        isRandomShape = false
-                                                        shapeType = shape
-                                                    }
-                                                }
                                             }
                                         }
                                         .id("shape-grid-\(expandedSection == .backgrounds)-\(expandedSection == .shapes)")
@@ -6425,7 +7344,7 @@ struct CustomMenuView: View {
                                                        title: L.bubbleColor,
                                                        isExpanded: sectionBinding(.colors)) {
                                         // ★ 複数選択ヒントテキスト
-                                        Text(L.isEn ? "Tap multiple colors for random mix!" : "複数タップでランダムミックス！")
+                                        Text(L.randomMixHint)
                                             .font(AppFont.body)
                                             .foregroundColor(.white.opacity(0.75))
                                             .padding(.top, 2)
@@ -6466,6 +7385,24 @@ struct CustomMenuView: View {
                                             columns: Array(repeating: .init(.flexible(), spacing: 15), count: 4),
                                             spacing: 15
                                         ) {
+                                            ForEach(BackgroundType.allCases) { bg in
+                                                let locked = bg.isPremiumOnly && !isPremium
+
+                                                BackgroundSelectionButton(
+                                                    background: bg,
+                                                    isSelected: !isRandomBackground && backgroundType == bg,
+                                                    isLocked: locked,
+                                                    namespace: animation
+                                                ) {
+                                                    if locked {
+                                                        showSubscribeAlert = true
+                                                    } else {
+                                                        isRandomBackground = false
+                                                        clickSpring { backgroundType = bg }
+                                                    }
+                                                }
+                                            }
+
                                             // ランダムボタン（プレミアム限定）
                                             VStack(spacing: 6) {
                                                 SelectableTile(isSelected: isRandomBackground, action: {
@@ -6483,40 +7420,24 @@ struct CustomMenuView: View {
                                                         .font(.system(size: 18))
                                                         .foregroundColor(isPremium ? (isRandomBackground ? .white : .white.opacity(0.7)) : .white.opacity(0.4))
                                                 }
-                                                Text(L.isEn ? "Random" : "ランダム")
+                                                Text(L.random)
                                                     .font(AppFont.body)
                                                     .foregroundColor(.white.opacity(0.9))
                                                     .lineLimit(1)
                                                     .minimumScaleFactor(0.8)
                                             }
-
-                                            ForEach(BackgroundType.allCases) { bg in
-                                                let locked = bg.isPremiumOnly && !isPremium
-
-                                                BackgroundSelectionButton(
-                                                    background: bg,
-                                                    isSelected: !isRandomBackground && backgroundType == bg,
-                                                    isLocked: locked,
-                                                    namespace: animation
-                                                ) {
-                                                    if locked {
-                                                        showSubscribeAlert = true
-                                                    } else {
-                                                        isRandomBackground = false
-                                                        if !premiumStatus.isPremium {
-                                                            rewardedAdManager.showAd { didEarnReward in
-                                                                if didEarnReward {
-                                                                    clickSpring { backgroundType = bg }
-                                                                }
-                                                            }
-                                                        } else {
-                                                            clickSpring { backgroundType = bg }
-                                                        }
-                                                    }
-                                                }
-                                            }
                                         }
                                         .padding(.top, 6)
+
+                                        if isRandomBackground {
+                                            HStack {
+                                                Text(L.randomDailyHint)
+                                                    .font(.custom(L.prefersLatinTypography ? "AvenirNext-Regular" : "HiraginoSans-W3", size: 11.5))
+                                                    .foregroundStyle(.white.opacity(0.68))
+                                                Spacer()
+                                            }
+                                            .padding(.top, 10)
+                                        }
                                         
                                         // ★プレビューラベル追加
                                         // ★プレビューラベル追加（左寄せ）
@@ -6609,16 +7530,15 @@ struct CustomMenuView: View {
     // MARK: - 背景アセット名（ベース/フェーズ別）& 画像解決
     private func baseBackgroundName(for bg: BackgroundType) -> String {
         switch bg {
-        case .sunset:     return "海岸"
-        case .forest:     return "森"
-        case .sakura:     return "桜"
-        case .seafloor:   return "海底"
-        case .desert:     return "砂漠"
-        case .stars:      return "大空"
-        case .city:       return "町"
-        case .snowycity:  return "雪の町"
-        case .beach:      return "浜辺"     // 🆕 追加
-        case .urban:      return "都会"     // 🆕 追加
+        case .sunset:     return "水平線"
+        case .desert:     return "一本道"
+        case .beach:      return "カフェ"
+        case .forest:     return "木漏れ日"
+        case .city:       return "鳥居"
+        case .urban:      return "ベランダ"
+        case .stars:      return "風車と丘"
+        case .sakura:     return "桜と水鏡"
+        case .snowycity:  return "雪と街灯"
         }
     }
 
@@ -6638,14 +7558,9 @@ struct CustomMenuView: View {
     /// 指定の背景テーマ×時間帯の画像。無ければベースにフォールバック
     private func imageFor(bg: BackgroundType, phase: BubbleSNSView.DayPhase) -> Image {
         let name = phaseImageName(for: bg, phase: phase)
-        let legacyName = (bg == .sunset) ? "海_\(phaseSuffix(phase))" : nil
         if let ui = UIImage(named: name) {
             return Image(uiImage: ui)
-        } else if let legacyName, let ui = UIImage(named: legacyName) {
-            return Image(uiImage: ui)
         } else if let ui = UIImage(named: baseBackgroundName(for: bg)) {
-            return Image(uiImage: ui)
-        } else if bg == .sunset, let ui = UIImage(named: "海") {
             return Image(uiImage: ui)
         } else {
             return Image(systemName: "photo")
@@ -6655,10 +7570,10 @@ struct CustomMenuView: View {
 extension BackgroundType {
     var isPremiumOnly: Bool {
         switch self {
-        case .seafloor, .sakura, .snowycity, .beach:
-            return true
-        default:
+        case .sunset, .desert, .beach, .forest:
             return false
+        default:
+            return true
         }
     }
 }
@@ -7398,7 +8313,7 @@ struct SettingsMenuView: View {
     private var languageBinding: Binding<AppLanguage> {
         Binding(
             get: {
-                AppLanguage.fromStored(appLanguage) ?? .ja
+                AppLanguage.fromStored(appLanguage) ?? AppLanguage.defaultLanguage
             },
             set: { newValue in
                 appLanguage = newValue.rawValue
@@ -7456,17 +8371,44 @@ struct SettingsMenuView: View {
                                     isExpanded: $exLanguage
                                 ) {
                                     VStack(alignment: .leading, spacing: 8) {
-                                        Picker("", selection: languageBinding) {
+                                        LazyVGrid(
+                                            columns: [
+                                                GridItem(.flexible(), spacing: 8),
+                                                GridItem(.flexible(), spacing: 8)
+                                            ],
+                                            spacing: 8
+                                        ) {
                                             ForEach(AppLanguage.allCases) { lang in
-                                                Text(lang.displayName).tag(lang)
+                                                Button {
+                                                    languageBinding.wrappedValue = lang
+                                                } label: {
+                                                    HStack(spacing: 8) {
+                                                        Text(lang.displayName)
+                                                            .font(AppFont.body)
+                                                            .lineLimit(1)
+                                                            .minimumScaleFactor(0.75)
+                                                        Spacer(minLength: 0)
+                                                        if languageBinding.wrappedValue == lang {
+                                                            Image(systemName: "checkmark")
+                                                                .font(.system(size: 11, weight: .semibold))
+                                                        }
+                                                    }
+                                                    .foregroundStyle(.white.opacity(0.92))
+                                                    .padding(.horizontal, 10)
+                                                    .padding(.vertical, 10)
+                                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                                    .background(
+                                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                                            .fill(languageBinding.wrappedValue == lang ? Color.white.opacity(0.16) : Color.white.opacity(0.08))
+                                                    )
+                                                    .overlay(
+                                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                                            .stroke(Color.white.opacity(languageBinding.wrappedValue == lang ? 0.28 : 0.12), lineWidth: 1)
+                                                    )
+                                                }
+                                                .buttonStyle(.plain)
                                             }
                                         }
-                                        .pickerStyle(.segmented)
-                                        .controlSize(.small)
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 2)
-                                        .background(SolidSegmentBackground().allowsHitTesting(false))
-                                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
                                         Text(L.languageDescription)
                                             .font(AppFont.note)
@@ -7945,7 +8887,7 @@ struct SettingsMenuView: View {
         }
         .alert(L.deleteFailed,
                isPresented: Binding(get: { purgeError != nil }, set: { _ in purgeError = nil })) {
-            Button("OK", role: .cancel) { }
+            Button(L.ok, role: .cancel) { }
         } message: {
             Text(purgeError ?? "")
         }
@@ -8211,7 +9153,7 @@ private struct AccountAndTransferSectionView: View {
             DispatchQueue.main.async {
                 AuthState.shared.suppressAuthReady = false
                 self.isProcessing = false
-                self.resultMessage = "Appleサインインに失敗しました\n\n\(err.localizedDescription)"
+                self.resultMessage = "\(L.appleSignInFailed)\n\n\(err.localizedDescription)"
                 self.showResultAlert = true
             }
         }
@@ -8253,7 +9195,7 @@ private struct AccountAndTransferSectionView: View {
                     "userId": newUserId
                 ]
                 if !bubble.tags.isEmpty {
-                    data["tags"] = bubble.tags.map(\.rawValue)
+                    data["tags"] = bubble.tags
                 }
                 batch.setData(data, forDocument: ref)
             }
@@ -8610,7 +9552,7 @@ enum AuthError: LocalizedError {
     case noCurrentUser
     var errorDescription: String? {
         switch self {
-        case .noCurrentUser: return "現在のユーザーが見つかりません。もう一度お試しください。"
+        case .noCurrentUser: return L.noCurrentUserError
         }
     }
 }
@@ -8681,7 +9623,7 @@ private struct MajorDivider: View {
 // MARK: - プレミアムバナーボタン
 private struct PremiumBannerButton: View {
     let action: () -> Void
-    private let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+    private let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
     @State private var shimmerAngle: Double = 0
 
     private var shimmerOverlay: some View {
@@ -8704,74 +9646,108 @@ private struct PremiumBannerButton: View {
 
     var body: some View {
         Button(action: action) {
-            ZStack {
-                shape.fill(
-                    LinearGradient(
-                        colors: [
-                            Color.black.opacity(0.28),
-                            Color.black.opacity(0.18)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
+            HStack(alignment: .center, spacing: 16) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(.white.opacity(0.08))
+                        .frame(width: 48, height: 48)
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(.white.opacity(0.18), lineWidth: 0.8)
+                        .frame(width: 48, height: 48)
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.95))
+                        .shadow(color: .white.opacity(0.3), radius: 5)
+                }
 
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L.premiumBadge)
+                        .font(.custom("ZenKurenaido-Regular", size: 11))
+                        .kerning(1.6)
+                        .foregroundStyle(.white.opacity(0.72))
+
+                    Text(L.premiumPlan)
+                        .font(.custom(L.prefersLatinTypography ? "AvenirNext-DemiBold" : "ZenKurenaido-Regular", size: L.prefersLatinTypography ? 16 : 17))
+                        .foregroundStyle(.white)
+                }
+
+                Spacer(minLength: 10)
+
+                ZStack {
+                    Circle()
+                        .fill(.white.opacity(0.10))
+                        .frame(width: 28, height: 28)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.84))
+                }
+            }
+            .padding(.vertical, 16)
+            .padding(.horizontal, 16)
+            .background {
+                PremiumPaywallBackdrop()
+                    .overlay(
+                        shape.fill(
+                            LinearGradient(
+                                colors: [
+                                    Color.black.opacity(0.14),
+                                    Color(red: 0.02, green: 0.03, blue: 0.08).opacity(0.10)
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                    )
+                    .clipShape(shape)
+            }
+            .overlay {
                 // ベース枠線
                 shape.strokeBorder(.white.opacity(0.24), lineWidth: 1.0)
-
+            }
+            .overlay {
                 // シマー枠線（枠線に沿って周回）
                 shimmerOverlay
-
-                HStack(alignment: .center, spacing: 16) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(.white.opacity(0.08))
-                            .frame(width: 48, height: 48)
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .stroke(.white.opacity(0.18), lineWidth: 0.8)
-                            .frame(width: 48, height: 48)
-                        Image(systemName: "sparkles")
-                            .font(.system(size: 20, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.95))
-                            .shadow(color: .white.opacity(0.3), radius: 5)
-                    }
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("PREMIUM")
-                            .font(.custom("ZenKurenaido-Regular", size: 11))
-                            .kerning(1.6)
-                            .foregroundStyle(.white.opacity(0.72))
-
-                        Text(L.premiumPlan)
-                            .font(.custom("ZenKurenaido-Regular", size: L.isEn ? 16 : 17))
-                            .foregroundStyle(.white)
-                        Text(L.premiumDescription)
-                            .font(.custom(L.isEn ? "AvenirNext-Regular" : "HiraginoSans-W3", size: 10.5))
-                            .foregroundStyle(.white.opacity(0.76))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.72)
-                            .allowsTightening(true)
-                    }
-
-                    Spacer()
-
-                    ZStack {
-                        Circle()
-                            .fill(.white.opacity(0.10))
-                            .frame(width: 28, height: 28)
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.84))
-                    }
-                }
-                .padding(.vertical, 16)
-                .padding(.horizontal, 16)
             }
+            .clipShape(shape)
         }
         .buttonStyle(.plain)
         .onAppear {
             withAnimation(.linear(duration: 3.2).repeatForever(autoreverses: false)) {
                 shimmerAngle = 360
+            }
+        }
+    }
+}
+
+private struct PremiumPaywallBackdrop: View {
+    private var resolvedImage: UIImage? {
+        return UIImage(named: "ベランダ_night") ?? UIImage(named: "ベランダ")
+    }
+
+    private var overlayColors: [Color] {
+        return [
+            Color.black.opacity(0.55),
+            Color(red: 0.03, green: 0.05, blue: 0.15).opacity(0.45),
+            Color.black.opacity(0.65)
+        ]
+    }
+
+    var body: some View {
+        ZStack {
+            if let ui = resolvedImage {
+                Image(uiImage: ui)
+                    .resizable()
+                    .scaledToFill()
+                    .blur(radius: 1)
+                    .overlay(
+                        LinearGradient(
+                            colors: overlayColors,
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+            } else {
+                Color.black
             }
         }
     }
@@ -9245,8 +10221,18 @@ private struct PostInputAreaSurfaceModifier: ViewModifier {
         } else {
             content
                 .background(.ultraThinMaterial.opacity(0.16), in: shape)
+                .clipShape(shape)
                 .overlay(shape.stroke(.white.opacity(0.12), lineWidth: 0.6))
         }
+    }
+}
+
+private struct OverlayPanelSurfaceModifier: ViewModifier {
+    private let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+
+    func body(content: Content) -> some View {
+        content
+            .clipShape(shape)
     }
 }
 
@@ -9609,10 +10595,10 @@ func glossyBubble(color: Color, size: CGFloat) -> some View {
             .fill(
                 RadialGradient(
                     gradient: Gradient(colors: [
-                        Color.white.opacity(0.26),
-                        color.opacity(0.22),
-                        color.opacity(0.12),
-                        color.opacity(0.06)
+                        Color.white.opacity(0.30),
+                        color.opacity(0.30),
+                        color.opacity(0.18),
+                        color.opacity(0.10)
                     ]),
                     center: .init(x: 0.35, y: 0.35),
                     startRadius: 0,
@@ -9627,8 +10613,8 @@ func glossyBubble(color: Color, size: CGFloat) -> some View {
                     gradient: Gradient(colors: [
                         .clear,
                         .clear,
-                        color.opacity(0.18),
-                        color.opacity(0.30)
+                        color.opacity(0.24),
+                        color.opacity(0.38)
                     ]),
                     center: .init(x: 0.6, y: 0.6),
                     startRadius: size * 0.1,
@@ -9753,28 +10739,31 @@ import SwiftUI
 struct PostInputSheet: View {
     @Binding var show: Bool
     @Binding var text: String
-    @Binding var selectedTags: Set<BubbleTag>
-    @Binding var selectedPrivateTags: Set<String>
-    var onSubmit: (String, [BubbleTag], [String]) -> Void
+    @Binding var selectedTags: Set<String>
+    @Binding var isPrivatePost: Bool
+    var onSubmit: (String, [String], Bool) -> Void
 
     @FocusState private var isFocused: Bool
     @StateObject private var keyboard = KeyboardObserver()
-    @StateObject private var privateTagStore = PrivateTagStore.shared
+    @StateObject private var tagStore = TagStore.shared
     @EnvironmentObject private var premiumStatus: PremiumStatus
     @State private var customTagDraft = ""
-    @State private var isAddingPrivateTag = false
-    @State private var draggedPrivateTag: String?
+    @State private var isAddingTag = false
+    @State private var showTagLimitAlert = false
+    @State private var draggedTag: String?
+    @ObservedObject private var rewardedAdManager = RewardedAdManager.shared
     @State private var editorWidth: CGFloat = 0
     @State private var committedEditorText: String = ""
+    @State private var tagSectionHeight: CGFloat = 0
+    @State private var footerSectionHeight: CGFloat = 0
     @FocusState private var isCustomTagFocused: Bool
     private let maxChars = 280
-    private let maxPrivateTagChars = 20
+    private let maxTagChars = 20
 
     var body: some View {
         ZStack {
             // 背景：タップ/下スワイプでキーボード閉じる or シート閉じる
-            Color.black.opacity(OverlayStyle.modalScrimOpacity)
-                .ignoresSafeArea()
+            ModalScrimLayer()
                 .contentShape(Rectangle())
                 .onTapGesture {
                     if keyboard.height > 0 { dismissKeyboard() } else { closeSheet() }
@@ -9786,42 +10775,23 @@ struct PostInputSheet: View {
 
             GeometryReader { geo in
                 // 画面サイズ・端末判定
-                let screenH = geo.size.height
                 let isSE3 = max(geo.size.width, geo.size.height) <= 667   // iPhone SE(3rd) 目安
                 let keyboardUp = keyboard.height > 0
 
                 let fullHeight = geo.size.height
-                let keyboardInset = max(0, keyboard.height)
+                let bottomSafe = UIApplication.shared.connectedScenes
+                    .compactMap { $0 as? UIWindowScene }
+                    .first?.windows.first?.safeAreaInsets.bottom ?? 0
+                let keyboardInset = max(0, keyboard.height - bottomSafe)
                 let available = fullHeight - keyboardInset
 
                 let panelWidth  = min(680, geo.size.width - 32)
-                let expandedEditorMin: CGFloat = isSE3 ? 112 : 148
-                // Non-premium users don't see the private-tag row, so we can
-                // return that vertical space to the editor area.
-                let reservedPanelHeight: CGFloat = {
-                    if premiumStatus.isPremium {
-                        return isSE3 ? 272 : 332
-                    } else {
-                        return isSE3 ? 214 : 270
-                    }
-                }()
-                let effectiveEditorMinHeight = expandedEditorMin
-                let effectiveEditorMaxHeight = max(
-                    effectiveEditorMinHeight,
-                    available - reservedPanelHeight
-                )
-                let editorTextForHeight = isFocused ? committedEditorText : text
-                let dynamicEditorHeight = isFocused
-                    ? effectiveEditorMinHeight
-                    : editorHeight(
-                        text: editorTextForHeight,
-                        width: editorWidth,
-                        isSE3: isSE3,
-                        minHeight: effectiveEditorMinHeight,
-                        maxHeight: effectiveEditorMaxHeight
-                    )
+                let expandedEditorMin: CGFloat = isSE3 ? 104 : 132
+                let topPadding: CGFloat = min(70, max(28, geo.size.height * 0.085))
+                let bottomSpacing: CGFloat = keyboardUp ? 16 : 24
+                let panelHeight = max(320, available - topPadding - bottomSpacing)
 
-                VStack(spacing: 14) {
+                VStack(spacing: 0) {
                     RPGWindow(
                         title: L.postWindowTitle,
                         contentScrimOpacity: 0.0,
@@ -9829,52 +10799,127 @@ struct PostInputSheet: View {
                             CloseButton(action: requestCloseSheet)
                         },
                         content: {
-                            VStack(spacing: 10) {
-                                    // 編集エリア
-                                    ZStack(alignment: .topLeading) {
-                                        TextEditor(text: $text)
-                                            .font(.custom("ZenMaruGothic-Regular", size: 16))
-                                            .focused($isFocused)
-                                            .tint(.white)
-                                            .frame(height: dynamicEditorHeight)
-                                            .padding(isSE3 ? 10 : 12)
-                                            .foregroundColor(.white)
-                                            .scrollContentBackground(.hidden)
-                                            .onChange(of: text) { _, new in
-                                                if new.count > maxChars { text = String(new.prefix(maxChars)) }
-                                            }
+                            GeometryReader { contentGeo in
+                                let editorTextForHeight = isFocused ? committedEditorText : text
+                                // padding(10)×2 + VStack spacing(10)×2 = 40
+                                let chromeAllowance: CGFloat = 40
+                                let availableEditorHeight = max(
+                                    expandedEditorMin,
+                                    contentGeo.size.height - tagSectionHeight - footerSectionHeight - chromeAllowance
+                                )
+                                let dynamicEditorHeight = availableEditorHeight
 
-                                        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                            Text(L.postPlaceholder)
+                                VStack(alignment: .leading, spacing: 10) {
+                                        ZStack(alignment: .topLeading) {
+                                            TextEditor(text: $text)
                                                 .font(.custom("ZenMaruGothic-Regular", size: 16))
-                                                .foregroundStyle(.white.opacity(0.45))
-                                                .padding(.top, isSE3 ? 16 : 20)
-                                                .padding(.leading, isSE3 ? 14 : 18)
-                                                .allowsHitTesting(false)
-                                        }
-                                    }
-                                    .background(
-                                        GeometryReader { proxy in
-                                            Color.clear
-                                                .onAppear {
-                                                    editorWidth = proxy.size.width
+                                                .focused($isFocused)
+                                                .tint(.white)
+                                                .frame(height: dynamicEditorHeight)
+                                                .padding(isSE3 ? 10 : 12)
+                                                .foregroundColor(.white)
+                                                .scrollContentBackground(.hidden)
+                                                .onChange(of: text) { _, new in
+                                                    if new.count > maxChars { text = String(new.prefix(maxChars)) }
                                                 }
-        
-                                                .onChange(of: proxy.size.width) { _, newWidth in
-                                                    editorWidth = newWidth
-                                                }
+
+                                            if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                                Text(L.postPlaceholder)
+                                                    .font(.custom("ZenMaruGothic-Regular", size: 16))
+                                                    .foregroundStyle(.white.opacity(0.45))
+                                                    .padding(.top, isSE3 ? 16 : 20)
+                                                    .padding(.leading, isSE3 ? 14 : 18)
+                                                    .allowsHitTesting(false)
+                                            }
                                         }
-                                    )
-                                    .postInputAreaSurface()
+                                        .background(
+                                            GeometryReader { proxy in
+                                                Color.clear
+                                                    .onAppear { editorWidth = proxy.size.width }
+                                                    .onChange(of: proxy.size.width) { _, newWidth in
+                                                        editorWidth = newWidth
+                                                    }
+                                            }
+                                        )
+                                        .postInputAreaSurface()
 
-                                    VStack(alignment: .leading, spacing: 6) {
-                                    Text(L.isEn ? "Tags:" : "タグ：")
-                                        .font(.custom("ZenMaruGothic-Regular", size: 11))
-                                        .foregroundStyle(.white.opacity(0.56))
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            Text(L.tagsLabel)
+                                                .font(.custom("ZenMaruGothic-Regular", size: 11))
+                                                .foregroundStyle(.white.opacity(0.56))
 
-                                        ScrollView(.horizontal, showsIndicators: false) {
-                                            HStack(spacing: 6) {
-                                                ForEach(BubbleTag.allCases) { tag in
+                                            FlowLayout(spacing: 6, maxLines: 3) {
+                                                Button {
+                                                    if !premiumStatus.isPremium && tagStore.library.count >= 3 {
+                                                        showTagLimitAlert = true
+                                                        return
+                                                    }
+                                                    isAddingTag = true
+                                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                                                        isCustomTagFocused = true
+                                                    }
+                                                } label: {
+                                                    HStack(spacing: 4) {
+                                                        Image(systemName: "plus")
+                                                            .font(.system(size: 10, weight: .semibold))
+                                                        Text(L.add)
+                                                            .font(.custom("ZenMaruGothic-Regular", size: 12))
+                                                            .fontWeight(.medium)
+                                                            .lineLimit(1)
+                                                            .fixedSize(horizontal: true, vertical: false)
+                                                    }
+                                                    .foregroundStyle(.white.opacity(0.88))
+                                                    .padding(.horizontal, 12)
+                                                    .padding(.vertical, 6)
+                                                    .background(
+                                                        Capsule(style: .continuous)
+                                                            .fill(Color.white.opacity(0.08))
+                                                    )
+                                                    .overlay(
+                                                        Capsule(style: .continuous)
+                                                            .stroke(Color.white.opacity(0.16), lineWidth: 0.8)
+                                                    )
+                                                }
+                                                .buttonStyle(.plain)
+                                                .contentShape(Rectangle())
+
+                                                if isAddingTag {
+                                                    HStack(spacing: 6) {
+                                                        TextField(L.yourTag, text: $customTagDraft)
+                                                            .font(.custom("ZenMaruGothic-Regular", size: 12))
+                                                            .foregroundStyle(.white.opacity(0.92))
+                                                            .textInputAutocapitalization(.never)
+                                                            .autocorrectionDisabled(true)
+                                                            .submitLabel(.done)
+                                                            .focused($isCustomTagFocused)
+                                                            .frame(minWidth: 64)
+                                                            .onChange(of: customTagDraft) { _, newValue in
+                                                                if newValue.count > maxTagChars {
+                                                                    customTagDraft = String(newValue.prefix(maxTagChars))
+                                                                }
+                                                            }
+                                                            .onSubmit { addTag() }
+
+                                                        Button(action: addTag) {
+                                                            Image(systemName: "arrow.up.circle.fill")
+                                                                .font(.system(size: 14, weight: .medium))
+                                                                .foregroundStyle(.white.opacity(0.92))
+                                                        }
+                                                        .buttonStyle(.plain)
+                                                    }
+                                                    .padding(.horizontal, 12)
+                                                    .padding(.vertical, 6)
+                                                    .background(
+                                                        Capsule(style: .continuous)
+                                                            .fill(Color.white.opacity(0.06))
+                                                    )
+                                                    .overlay(
+                                                        Capsule(style: .continuous)
+                                                            .stroke(Color.white.opacity(0.16), lineWidth: 0.8)
+                                                    )
+                                                }
+
+                                                ForEach(tagStore.library, id: \.self) { tag in
                                                     let selected = selectedTags.contains(tag)
                                                     Button {
                                                         if selected {
@@ -9883,226 +10928,164 @@ struct PostInputSheet: View {
                                                             selectedTags.insert(tag)
                                                         }
                                                     } label: {
-                                                        Text(tag.label)
+                                                        Text(tag)
                                                             .font(.custom("ZenMaruGothic-Regular", size: 12))
                                                             .fontWeight(selected ? .bold : .regular)
-                                                            .foregroundStyle(.white.opacity(selected ? 0.98 : 0.78))
+                                                            .foregroundStyle(unifiedSelectionText(selected))
                                                             .padding(.horizontal, 12)
                                                             .padding(.vertical, 6)
                                                             .background(
                                                                 Capsule(style: .continuous)
-                                                                    .fill(selected ? Color.white.opacity(0.26) : Color.white.opacity(0.08))
+                                                                    .fill(unifiedSelectionFill(selected))
                                                             )
                                                             .overlay(
                                                                 Capsule(style: .continuous)
-                                                                    .stroke(Color.white.opacity(selected ? 0.52 : 0.14), lineWidth: selected ? 1.15 : 0.8)
+                                                                    .stroke(unifiedSelectionStroke(selected), lineWidth: selected ? 1.25 : 0.8)
                                                             )
-                                                            .shadow(color: .white.opacity(selected ? 0.08 : 0.0), radius: 10, y: 0)
+                                                            .shadow(color: unifiedSelectionShadow(selected), radius: 10, y: 0)
                                                     }
                                                     .buttonStyle(.plain)
+                                                    .onDrag {
+                                                        draggedTag = tag
+                                                        return NSItemProvider(object: NSString(string: tag))
+                                                    }
+                                                    .onDrop(
+                                                        of: ["public.text"],
+                                                        delegate: TagDropDelegate(
+                                                            target: tag,
+                                                            draggedTag: $draggedTag,
+                                                            store: tagStore
+                                                        )
+                                                    )
+                                                    .contextMenu {
+                                                        Button(role: .destructive) {
+                                                            removeTag(tag)
+                                                        } label: {
+                                                            Label(L.deleteTag, systemImage: "trash")
+                                                        }
+                                                    }
                                                 }
                                             }
                                             .padding(.horizontal, 2)
                                         }
-                                    }
-                                    .padding(.top, 1)
-
-                                    if premiumStatus.isPremium {
-                                        VStack(alignment: .leading, spacing: 4) {
-                                            Text(L.isEn ? "Private tags:" : "オリジナルタグ：")
-                                                .font(.custom("ZenMaruGothic-Regular", size: 11))
-                                                .foregroundStyle(.white.opacity(0.56))
-
-                                            ScrollView(.horizontal, showsIndicators: false) {
-                                                HStack(spacing: 6) {
-                                                    Button {
-                                                        isAddingPrivateTag = true
-                                                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                                                            isCustomTagFocused = true
-                                                        }
-                                                    } label: {
-                                                        HStack(spacing: 4) {
-                                                            Image(systemName: "plus")
-                                                                .font(.system(size: 10, weight: .semibold))
-                                                            Text(L.isEn ? "Add" : "追加")
-                                                                .font(.custom("ZenMaruGothic-Regular", size: 12))
-                                                                .fontWeight(.medium)
-                                                                .lineLimit(1)
-                                                                .fixedSize(horizontal: true, vertical: false)
-                                                        }
-                                                        .foregroundStyle(.white.opacity(0.88))
-                                                        .padding(.horizontal, 12)
-                                                        .padding(.vertical, 6)
-                                                        .background(
-                                                            Capsule(style: .continuous)
-                                                                .fill(Color.white.opacity(0.08))
-                                                        )
-                                                        .overlay(
-                                                            Capsule(style: .continuous)
-                                                                .stroke(Color.white.opacity(0.16), lineWidth: 0.8)
-                                                        )
+                                        .background(
+                                            GeometryReader { proxy in
+                                                Color.clear
+                                                    .onAppear { tagSectionHeight = proxy.size.height }
+                                                    .onChange(of: proxy.size.height) { _, newHeight in
+                                                        tagSectionHeight = newHeight
                                                     }
-                                                    .buttonStyle(.plain)
-                                                    .frame(minWidth: 68)
-                                                    .layoutPriority(1)
-                                                    .contentShape(Rectangle())
+                                            }
+                                        )
 
-                                                    if isAddingPrivateTag {
-                                                        HStack(spacing: 6) {
-                                                            TextField(L.isEn ? "Your tag" : "タグ名", text: $customTagDraft)
-                                                                .font(.custom("ZenMaruGothic-Regular", size: 12))
-                                                                .foregroundStyle(.white.opacity(0.92))
-                                                                .textInputAutocapitalization(.never)
-                                                                .autocorrectionDisabled(true)
-                                                                .submitLabel(.done)
-                                                                .focused($isCustomTagFocused)
-                                                                .frame(minWidth: 64)
-                                                                .onChange(of: customTagDraft) { _, newValue in
-                                                                    if newValue.count > maxPrivateTagChars {
-                                                                        customTagDraft = String(newValue.prefix(maxPrivateTagChars))
-                                                                    }
-                                                                }
-                                                                .onSubmit { addPrivateTag() }
-
-                                                            Button(action: addPrivateTag) {
-                                                                Image(systemName: "arrow.up.circle.fill")
-                                                                    .font(.system(size: 14, weight: .medium))
-                                                                    .foregroundStyle(.white.opacity(0.92))
-                                                            }
-                                                            .buttonStyle(.plain)
-                                                        }
-                                                        .padding(.horizontal, 12)
-                                                        .padding(.vertical, 6)
-                                                        .background(
-                                                            Capsule(style: .continuous)
-                                                                .fill(Color.white.opacity(0.06))
-                                                        )
-                                                        .overlay(
-                                                            Capsule(style: .continuous)
-                                                                .stroke(Color.white.opacity(0.16), lineWidth: 0.8)
-                                                        )
-                                                    }
-
-                                                    ForEach(privateTagStore.library, id: \.self) { tag in
-                                                        let selected = selectedPrivateTags.contains(tag)
-                                                        Button {
-                                                            if selected {
-                                                                selectedPrivateTags.remove(tag)
-                                                            } else {
-                                                                selectedPrivateTags.insert(tag)
-                                                            }
-                                                        } label: {
-                                                            Text(tag)
-                                                                .font(.custom("ZenMaruGothic-Regular", size: 12))
-                                                                .fontWeight(selected ? .bold : .regular)
-                                                                .foregroundStyle(.white.opacity(selected ? 0.98 : 0.72))
-                                                                .padding(.horizontal, 12)
-                                                                .padding(.vertical, 6)
-                                                                .background(
-                                                                    Capsule(style: .continuous)
-                                                                        .fill(selected ? Color.white.opacity(0.18) : Color.white.opacity(0.05))
-                                                                )
-                                                                .overlay(
-                                                                    Capsule(style: .continuous)
-                                                                        .stroke(Color.white.opacity(selected ? 0.42 : 0.12), lineWidth: selected ? 1.0 : 0.8)
-                                                                )
-                                                        }
-                                                        .buttonStyle(.plain)
-                                                        .onDrag {
-                                                            draggedPrivateTag = tag
-                                                            return NSItemProvider(object: NSString(string: tag))
-                                                        }
-                                                        .onDrop(
-                                                            of: ["public.text"],
-                                                            delegate: PrivateTagDropDelegate(
-                                                                target: tag,
-                                                                draggedTag: $draggedPrivateTag,
-                                                                store: privateTagStore
-                                                            )
-                                                        )
-                                                        .contextMenu {
-                                                            Button(role: .destructive) {
-                                                                removePrivateTag(tag)
-                                                            } label: {
-                                                                Label(L.isEn ? "Delete tag" : "タグを削除", systemImage: "trash")
-                                                            }
-                                                        }
-                                                    }
+                                        VStack(spacing: isSE3 ? 4 : 5) {
+                                            GeometryReader { g in
+                                                let p = min(Double(text.count) / Double(maxChars), 1.0)
+                                                ZStack(alignment: .leading) {
+                                                    RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.15))
+                                                    RoundedRectangle(cornerRadius: 4)
+                                                        .fill(Color.white.opacity(0.95))
+                                                        .frame(width: g.size.width * p)
                                                 }
-                                                .padding(.horizontal, 2)
                                             }
-                                        }
-                                    }
+                                            .frame(height: isSE3 ? 4 : 5)
 
-                                    VStack(spacing: isSE3 ? 4 : 5) {
-                                        GeometryReader { g in
-                                            let p = min(Double(text.count) / Double(maxChars), 1.0)
-                                            ZStack(alignment: .leading) {
-                                                RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.15))
-                                                RoundedRectangle(cornerRadius: 4)
-                                                    .fill(Color.white.opacity(0.95))
-                                                    .frame(width: g.size.width * p)
-                                            }
-                                        }
-                                        .frame(height: isSE3 ? 4 : 5)
+                                            HStack(spacing: isSE3 ? 8 : 10) {
+                                                Text("\(text.count)/\(maxChars)")
+                                                    .font(.footnote)
+                                                    .monospacedDigit()
+                                                    .foregroundStyle(text.count >= maxChars ? .red : .white.opacity(0.8))
+                                                    .frame(width: 58, alignment: .trailing)
 
-                                        HStack(spacing: isSE3 ? 8 : 10) {
-                                            Text("\(text.count)/\(maxChars)")
-                                                .font(.footnote)
-                                                .foregroundStyle(text.count >= maxChars ? .red : .white.opacity(0.8))
-                                            Spacer()
-                                            Button { dismissKeyboard() } label: {
-                                                Label(L.hideKeyboard, systemImage: "keyboard.chevron.compact.down")
-                                                    .labelStyle(.iconOnly)
-                                                    .imageScale(.medium)
-                                                    .foregroundStyle(.white.opacity(0.9))
-                                                    .padding(isSE3 ? 4 : 6)
-                                            }
-                                            .buttonStyle(.plain)
-
-                                            Button {
-                                            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                                            guard !trimmed.isEmpty else { return }
-                                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                            onSubmit(trimmed, Array(selectedTags), Array(selectedPrivateTags))
-                                            text = ""
-                                            selectedTags.removeAll()
-                                            selectedPrivateTags.removeAll()
-                                            customTagDraft = ""
-                                            SFXManager.shared.sendMessage()
-                                            dismissKeyboard()
-                                            withAnimation(.spring(response: 0.28, dampingFraction: 0.9)) { show = false }
-                                            } label: {
-                                                HStack(spacing: isSE3 ? 6 : 8) {
-                                                    Image(systemName: "bubble.middle.bottom.fill")
-                                                    Text(L.postButton)
-                                                        .font(AppFont.body)
-                                                        .fontWeight(.semibold)
+                                                Button {
+                                                    withAnimation(.easeInOut(duration: 0.2)) {
+                                                        isPrivatePost.toggle()
+                                                    }
+                                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                                } label: {
+                                                    HStack(spacing: 4) {
+                                                        Image(systemName: isPrivatePost ? "lock.fill" : "lock.open")
+                                                            .font(.system(size: 12, weight: .medium))
+                                                        Text(isPrivatePost ? L.private : L.public)
+                                                            .font(.custom("ZenMaruGothic-Regular", size: 10))
+                                                    }
+                                                    .foregroundStyle(unifiedSelectionText(!isPrivatePost))
+                                                    .padding(.horizontal, 8)
+                                                    .padding(.vertical, 4)
+                                                    .background(
+                                                        Capsule(style: .continuous)
+                                                            .fill(unifiedSelectionFill(!isPrivatePost))
+                                                    )
+                                                    .overlay(
+                                                        Capsule(style: .continuous)
+                                                            .stroke(unifiedSelectionStroke(!isPrivatePost), lineWidth: !isPrivatePost ? 1.25 : 0.8)
+                                                    )
+                                                    .shadow(color: unifiedSelectionShadow(!isPrivatePost), radius: 10, y: 0)
                                                 }
-                                                .padding(.horizontal, isSE3 ? 14 : 16)
-                                                .padding(.vertical, isSE3 ? 7 : 9)
-                                                .whisperSendButtonGlass(isActive: !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                                                .foregroundStyle(.white)
+                                                .buttonStyle(.plain)
+
+                                                Spacer()
+
+                                                Button { dismissKeyboard() } label: {
+                                                    Label(L.hideKeyboard, systemImage: "keyboard.chevron.compact.down")
+                                                        .labelStyle(.iconOnly)
+                                                        .imageScale(.medium)
+                                                        .foregroundStyle(.white.opacity(0.9))
+                                                        .padding(isSE3 ? 4 : 6)
+                                                }
+                                                .buttonStyle(.plain)
+
+                                                Button {
+                                                    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                                                    guard !trimmed.isEmpty else { return }
+                                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                                    onSubmit(trimmed, Array(selectedTags), isPrivatePost)
+                                                    text = ""
+                                                    selectedTags.removeAll()
+                                                    customTagDraft = ""
+                                                    isPrivatePost = false
+                                                    SFXManager.shared.sendMessage()
+                                                    dismissKeyboard()
+                                                    withAnimation(.spring(response: 0.28, dampingFraction: 0.9)) { show = false }
+                                                } label: {
+                                                    HStack(spacing: isSE3 ? 6 : 8) {
+                                                        Image(systemName: "bubble.middle.bottom.fill")
+                                                        Text(L.postButton)
+                                                            .font(AppFont.body)
+                                                            .fontWeight(.semibold)
+                                                    }
+                                                    .padding(.horizontal, isSE3 ? 14 : 16)
+                                                    .padding(.vertical, isSE3 ? 7 : 9)
+                                                    .whisperSendButtonGlass(isActive: !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                                                    .foregroundStyle(.white)
+                                                }
+                                                .buttonStyle(.plain)
+                                                .padding(.horizontal, 8)
+                                                .padding(.vertical, 6)
+                                                .contentShape(Rectangle())
+                                                .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                                                .opacity(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.5 : 1)
                                             }
-                                            .buttonStyle(.plain)
-                                            .padding(.horizontal, 8)
-                                            .padding(.vertical, 6)
-                                            .contentShape(Rectangle())
-                                            .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                                            .opacity(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.5 : 1)
                                         }
+                                        .background(
+                                            GeometryReader { proxy in
+                                                Color.clear
+                                                    .onAppear { footerSectionHeight = proxy.size.height }
+                                                    .onChange(of: proxy.size.height) { _, newHeight in
+                                                        footerSectionHeight = newHeight
+                                                    }
+                                            }
+                                        )
                                     }
-                                }
                                 .padding(10)
-                                .frame(maxWidth: panelWidth, maxHeight: .infinity, alignment: .top)
-                                .frame(maxWidth: panelWidth)
+                            }
                         }
                     )
-                    Spacer(minLength: keyboardUp ? 4 : 24)
+                    .frame(width: panelWidth, height: panelHeight, alignment: .top)
+                    Spacer(minLength: bottomSpacing)
                 }
                 .padding(.horizontal, 12)
-                .padding(.top, 70)
-                .padding(.bottom, keyboardUp ? keyboardInset : 0)
+                .padding(.top, topPadding)
                 .animation(.easeInOut(duration: 0.25), value: keyboardUp)
             }
 
@@ -10117,6 +11100,24 @@ struct PostInputSheet: View {
             guard show else { return }
             committedEditorText = text
             isFocused = true
+        }
+        .alert(
+            L.tagLimitReached,
+            isPresented: $showTagLimitAlert
+        ) {
+            Button(L.watchAdToUnlock) {
+                rewardedAdManager.showAd { didEarnReward in
+                    if didEarnReward {
+                        isAddingTag = true
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                            isCustomTagFocused = true
+                        }
+                    }
+                }
+            }
+            Button(L.cancel, role: .cancel) { }
+        } message: {
+            Text(L.freeTagLimitMessage)
         }
     }
 
@@ -10162,22 +11163,22 @@ struct PostInputSheet: View {
         }
     }
 
-    private func addPrivateTag() {
-        guard let created = privateTagStore.addToLibrary(customTagDraft) else { return }
-        selectedPrivateTags.insert(created)
+    private func addTag() {
+        guard let created = tagStore.addToLibrary(customTagDraft) else { return }
+        selectedTags.insert(created)
         customTagDraft = ""
-        isAddingPrivateTag = false
+        isAddingTag = false
         isCustomTagFocused = false
     }
 
-    private func removePrivateTag(_ tag: String) {
-        selectedPrivateTags.remove(tag)
-        privateTagStore.removeFromLibrary(tag)
+    private func removeTag(_ tag: String) {
+        selectedTags.remove(tag)
+        tagStore.removeFromLibrary(tag)
         if customTagDraft == tag {
             customTagDraft = ""
         }
-        if privateTagStore.library.isEmpty {
-            isAddingPrivateTag = false
+        if tagStore.library.isEmpty {
+            isAddingTag = false
             isCustomTagFocused = false
         }
     }
@@ -10205,10 +11206,10 @@ struct PostInputSheet: View {
     }
 }
 
-private struct PrivateTagDropDelegate: DropDelegate {
+private struct TagDropDelegate: DropDelegate {
     let target: String
     @Binding var draggedTag: String?
-    let store: PrivateTagStore
+    let store: TagStore
 
     func dropEntered(info: DropInfo) {
         guard let draggedTag, draggedTag != target else { return }
@@ -10366,6 +11367,7 @@ final class RewardedAdManager: NSObject, ObservableObject, FullScreenContentDele
     @Published var userDidEarnReward = false
     @Published private(set) var isPresenting: Bool = false
     @Published private(set) var isTransitioning: Bool = false
+    var isAdReady: Bool { rewardedAd != nil }
     private var pendingCompletion: ((Bool) -> Void)? = nil
 
     // テスト用広告ユニットID
@@ -10785,7 +11787,7 @@ struct BubbleSNSView: View {
                 }
                 .foregroundStyle(cardTextColor.opacity(0.92))
                 HStack(spacing: 0) {
-                    Text("前回の投稿：")
+                    Text(L.previousPost)
                         .font(.custom("ZenMaruGothic-Regular", size: 12))
                         .foregroundStyle(cardTextColor.opacity(0.92))
                     Text(lastPostCardMessage)
@@ -10812,7 +11814,7 @@ struct BubbleSNSView: View {
                 }
                 .foregroundStyle(cardTextColor.opacity(0.92))
                 HStack(spacing: 0) {
-                    Text("前回の投稿：")
+                    Text(L.previousPost)
                         .font(.custom("ZenMaruGothic-Regular", size: 12))
                         .foregroundStyle(cardTextColor.opacity(0.92))
                     Text(lastPostCardMessage)
@@ -10861,8 +11863,8 @@ struct BubbleSNSView: View {
 
     @State private var showInput = false
     @State private var newMessage = ""
-    @State private var newMessageTags: Set<BubbleTag> = []
-    @State private var newMessagePrivateTags: Set<String> = []
+    @State private var newMessageTags: Set<String> = []
+    @State private var newMessageIsPrivate = false
     @State private var showOverlay = false
     @State private var viewSize: CGSize = .zero
     @State private var explodingBubbleIDs: Set<UUID> = []
@@ -10944,7 +11946,7 @@ struct BubbleSNSView: View {
     @State private var phraseTypewriterTask: Task<Void, Never>? = nil
     @State private var likeAnimating: Bool = false // いいねスケールアニメ用
     @State private var likedPosts: [Bubble] = []
-    @StateObject private var privateTagStore = PrivateTagStore.shared
+    @StateObject private var tagStore = TagStore.shared
     @State private var myDiaryCursor: QueryDocumentSnapshot? = nil
     @State private var hasMoreMyDiary: Bool = true
     @State private var isLoadingMyDiaryPage: Bool = false
@@ -11163,12 +12165,12 @@ struct BubbleSNSView: View {
         BGMManager.shared.stop()
         startLaunchSplashAmbient()
 
-        withAnimation(.easeOut(duration: 3.0).delay(4.15)) {
+        withAnimation(.easeOut(duration: 2.0).delay(0.6)) {
             launchSplashContentOpacity = 1
             launchSplashContentBlur = 0
         }
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 6.2) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
             withAnimation(.easeOut(duration: 0.4)) {
                 launchSplashActive = false
             }
@@ -11199,16 +12201,10 @@ struct BubbleSNSView: View {
         launchSplashAmbientPlayer = nil
     }
 
-    private func launchSplashValues(at date: Date) -> (reveal: CGFloat, baseBlackOpacity: Double, fogOpacity: Double, titleOpacity: Double, logoOpacity: Double) {
-        guard let launchSplashStartedAt else { return (1, 0, 0, 0, 0) }
+    private func launchSplashValues(at date: Date) -> (reveal: CGFloat, baseBlackOpacity: Double) {
+        guard let launchSplashStartedAt else { return (1, 0) }
 
         let elapsed = date.timeIntervalSince(launchSplashStartedAt)
-        let initialBlackHold = 0.9
-        let titleFadeIn = 0.9
-        let titleHold = 0.95
-        let titleFadeOut = 0.85
-        let secondBlackHold = 0.7
-        let openStart = initialBlackHold + titleFadeIn + titleHold + titleFadeOut + secondBlackHold
         let peekDuration = 0.32
         let blinkBackDuration = 0.16
         let settleDuration = 0.10
@@ -11217,47 +12213,27 @@ struct BubbleSNSView: View {
         let blinkBack: CGFloat = 0.05
 
         let reveal: CGFloat
-        if elapsed <= openStart {
+        if elapsed <= 0 {
             reveal = 0
-        } else if elapsed <= openStart + peekDuration {
-            let t = (elapsed - openStart) / peekDuration
+        } else if elapsed <= peekDuration {
+            let t = elapsed / peekDuration
             reveal = firstPeak * CGFloat(1 - pow(1 - min(max(t, 0), 1), 3))
-        } else if elapsed <= openStart + peekDuration + blinkBackDuration {
-            let t = (elapsed - openStart - peekDuration) / blinkBackDuration
+        } else if elapsed <= peekDuration + blinkBackDuration {
+            let t = (elapsed - peekDuration) / blinkBackDuration
             reveal = firstPeak + (blinkBack - firstPeak) * CGFloat(-(cos(.pi * min(max(t, 0), 1)) - 1) / 2)
-        } else if elapsed <= openStart + peekDuration + blinkBackDuration + settleDuration {
-            let t = (elapsed - openStart - peekDuration - blinkBackDuration) / settleDuration
+        } else if elapsed <= peekDuration + blinkBackDuration + settleDuration {
+            let t = (elapsed - peekDuration - blinkBackDuration) / settleDuration
             reveal = blinkBack + (0.07 - blinkBack) * CGFloat(-(cos(.pi * min(max(t, 0), 1)) - 1) / 2)
-        } else if elapsed <= openStart + peekDuration + blinkBackDuration + settleDuration + fullOpenDuration {
-            let t = (elapsed - openStart - peekDuration - blinkBackDuration - settleDuration) / fullOpenDuration
+        } else if elapsed <= peekDuration + blinkBackDuration + settleDuration + fullOpenDuration {
+            let t = (elapsed - peekDuration - blinkBackDuration - settleDuration) / fullOpenDuration
             reveal = 0.07 + (1 - 0.07) * CGFloat(1 - pow(1 - min(max(t, 0), 1), 4))
         } else {
             reveal = 1
         }
 
         let clampedReveal = min(max(reveal, 0), 1)
-        let titleOpacity: Double
-        if elapsed <= initialBlackHold {
-            titleOpacity = 0
-        } else if elapsed <= initialBlackHold + titleFadeIn {
-            let t = (elapsed - initialBlackHold) / titleFadeIn
-            titleOpacity = easeOutDouble(t)
-        } else if elapsed <= initialBlackHold + titleFadeIn + titleHold {
-            titleOpacity = 1
-        } else if elapsed <= initialBlackHold + titleFadeIn + titleHold + titleFadeOut {
-            let t = (elapsed - initialBlackHold - titleFadeIn - titleHold) / titleFadeOut
-            titleOpacity = 1 - easeInOutDouble(t)
-        } else {
-            titleOpacity = 0
-        }
-        let logoOpacity = titleOpacity
-
-        if elapsed <= openStart {
-            return (0, 1, 0, titleOpacity, logoOpacity)
-        }
         let baseBlackOpacity = max(0, 1 - Double(clampedReveal) * 1.02)
-        let fogOpacity = 0.0
-        return (clampedReveal, baseBlackOpacity, fogOpacity, 0, 0)
+        return (clampedReveal, baseBlackOpacity)
     }
 
     private func easeOutDouble(_ t: Double) -> Double {
@@ -11273,13 +12249,13 @@ struct BubbleSNSView: View {
     private var launchSplashSubtitle: String {
         switch phase {
         case .morning:
-            return "いい日になりますように"
+            return L.splashMorning
         case .daytime:
-            return "ひと息つける時間になりますように"
+            return L.splashDaytime
         case .evening:
-            return "今日の余韻がやさしく残りますように"
+            return L.splashEvening
         case .night:
-            return "今夜が静かでやさしい時間になりますように"
+            return L.splashNight
         }
     }
 
@@ -11342,20 +12318,6 @@ struct BubbleSNSView: View {
                 EyelidMaskShape(lid: .bottom, progress: reveal)
                     .fill(Color.black)
                     .ignoresSafeArea()
-
-                VStack(spacing: 10) {
-                    launchSplashLogo
-                        .opacity(values.logoOpacity)
-                        .blur(radius: (1 - values.logoOpacity) * 9)
-                    Text("つぶやきバブル")
-                        .font(.custom("ZenKurenaido-Regular", size: 28))
-                        .foregroundStyle(.white.opacity(0.92))
-                    Text(launchSplashSubtitle)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.45))
-                }
-                .opacity(values.titleOpacity)
-                .blur(radius: (1 - values.titleOpacity) * 7)
             }
             .frame(width: size.width, height: size.height)
             .contentShape(Rectangle())
@@ -11714,7 +12676,7 @@ struct BubbleSNSView: View {
         }
     }
 
-    private func createBubble(position: CGPoint, size: CGFloat, message: String, isMine: Bool, tags: [BubbleTag] = []) -> Bubble {
+    private func createBubble(position: CGPoint, size: CGFloat, message: String, isMine: Bool, tags: [String] = []) -> Bubble {
         Bubble(
             position: position,
             size: size,
@@ -11750,16 +12712,20 @@ struct BubbleSNSView: View {
         b.velocity = randomVelocity()
         b.docId = doc.documentID
         if let tagStrings = data["tags"] as? [String] {
-            b.tags = tagStrings.compactMap(BubbleTag.init(rawValue:))
-        } else if let tagString = data["tag"] as? String, let tag = BubbleTag(rawValue: tagString) {
-            b.tags = [tag]
+            b.tags = tagStrings
+        } else if let tagString = data["tag"] as? String {
+            b.tags = [tagString]
         }
 
         // ★ 追加：userId を反映（通報・ブロック機能用）
         b.userId = data["userId"] as? String
 
         // ★ オリジナルタグをローカルストアから復元
-        b.privateTags = PrivateTagStore.shared.tags(for: doc.documentID)
+        let storeTags = TagStore.shared.tags(for: doc.documentID)
+        b.tags = Array(Set(b.tags + storeTags))
+
+        // ★ 非公開フラグ
+        b.isPrivate = (data["isPrivate"] as? Bool) ?? false
 
         return b
     }
@@ -11772,6 +12738,10 @@ struct BubbleSNSView: View {
         && !showMenu
         && !showSettings
         && !launchSplashActive
+    }
+
+    private var hideBackgroundBubbles: Bool {
+        showDiaryOverlay || showInput
     }
 
     // ==== View ====
@@ -11796,6 +12766,7 @@ struct BubbleSNSView: View {
                         .frame(width: mini.size, height: mini.size)
                         .position(mini.position)
                 }
+                .opacity(hideBackgroundBubbles ? 0 : 1)
 
                 // ★ 全バブル統一描画（自分も他人も同じ配列・同じロジック）
                 // 自分バブルを必ず含め、残りを他人バブルで埋める
@@ -11843,20 +12814,20 @@ struct BubbleSNSView: View {
                         Group {
                             if bubble.isStar {
                                 StarShape()
-                                    .fill(bubble.bubbleColorType.color.opacity(0.76))
+                                    .fill(bubble.bubbleColorType.color.opacity(0.84))
                                     .rotationEffect(bubble.rotation)
                             } else {
                                 switch shapeType {
                                 case .glossyBubble:
                                     glossyBubble(color: bubble.bubbleColorType.color, size: bubble.size)
                                 case .simpleBubble:
-                                    Circle().fill(bubble.bubbleColorType.color.opacity(0.66))
+                                    Circle().fill(bubble.bubbleColorType.color.opacity(0.78))
                                 case .speechBubble:
                                     SpeechBubbleShape(tailLeft: bubble.tailLeft)
-                                        .fill(bubble.bubbleColorType.color.opacity(0.72))
+                                        .fill(bubble.bubbleColorType.color.opacity(0.82))
                                 case .heart:
                                     HeartShape()
-                                        .fill(bubble.bubbleColorType.color.opacity(0.69))
+                                        .fill(bubble.bubbleColorType.color.opacity(0.80))
                                 case .star:
                                     EmptyView()
                                 case .snowflake:
@@ -11896,14 +12867,14 @@ struct BubbleSNSView: View {
                                     tappedBubbleScale = 1.0
                                 }
                                 pressingBubbleID = nil
-                                explodeBubble(bubble)
+                                tapBubbleWithBounce(bubble)
                             }
                     )
                     .accessibilityLabel(L.accessBubble)
-                    .accessibilityHint(bubble.isMine ? "タップしてメッセージを切替" : "タップして内容を読む")
+                    .accessibilityHint(bubble.isMine ? L.accessSwitchMessage : L.accessReadContent)
                     .accessibilityAddTraits(.isButton)
                 }
-                .opacity((bubblesReady ? 1 : 0) * appOpacity)
+                .opacity(hideBackgroundBubbles ? 0 : (bubblesReady ? 1 : 0) * appOpacity)
 
                 // Overlay (selected bubble)
                 if showOverlay, let bubble = selectedBubble { overlay(for: bubble) }
@@ -11912,8 +12883,8 @@ struct BubbleSNSView: View {
                 lastPostCardOverlay
 
                 if showInput {
-                    PostInputSheet(show: $showInput, text: $newMessage, selectedTags: $newMessageTags, selectedPrivateTags: $newMessagePrivateTags) { message, tags, privateTags in
-                        withAnimation { addBubble(with: message, tags: tags, privateTags: privateTags) }
+                    PostInputSheet(show: $showInput, text: $newMessage, selectedTags: $newMessageTags, isPrivatePost: $newMessageIsPrivate) { message, tags, isPrivate in
+                        withAnimation { addBubble(with: message, tags: tags, isPrivate: isPrivate) }
                     }
                     .transition(.opacity)
                     .zIndex(80)
@@ -11981,19 +12952,18 @@ struct BubbleSNSView: View {
                                 )
                             }
                             overlayIsTranslating = false
-                            overlayTranslationConfiguration = nil
                             if showOverlay, let bubble = selectedBubble {
                                 restartOverlayTextPresentation(for: bubble)
                             }
                         }
                     }
                 } catch {
+                    print("[Translation] Error: \(error.localizedDescription)")
                     await MainActor.run {
                         var transaction = Transaction()
                         transaction.animation = nil
                         withTransaction(transaction) {
                             overlayIsTranslating = false
-                            overlayTranslationConfiguration = nil
                             if showOverlay, let bubble = selectedBubble {
                                 restartOverlayTextPresentation(for: bubble)
                             }
@@ -12054,7 +13024,6 @@ struct BubbleSNSView: View {
                         showTermsAgreement = false
                         launchSplashHasPlayed = true
                         launchSplashActive = false
-                        launchSplashStartedAt = nil
                         stopLaunchSplashAmbient()
                         launchSplashContentOpacity = 0.08
                         launchSplashContentBlur = 24
@@ -12123,7 +13092,12 @@ struct BubbleSNSView: View {
                     let single: BubbleColor = ud.enumValue(forKey: DefaultsKey.bubbleColor, default: .pastelBlue)
                     selectedBubbleColors = [single]
                 }
-                backgroundType = ud.enumValue(forKey: DefaultsKey.background, default: .sunset)
+                if let migrated = BackgroundType.migrated(from: ud.string(forKey: DefaultsKey.background)) {
+                    backgroundType = migrated
+                    ud.set(migrated.rawValue, forKey: DefaultsKey.background)
+                } else {
+                    backgroundType = .sunset
+                }
                 appendWidgetDebugLog("onAppear loaded background=\(backgroundType.rawValue) stored=\(ud.string(forKey: DefaultsKey.background) ?? "nil")")
                 // ★ 朝フェーズかつ今日未抽選ならランダム再抽選
                 applyDailyRandomIfNeeded()
@@ -12387,11 +13361,12 @@ struct BubbleSNSView: View {
                 persistentMyBubble = nil
                 lastPostCardMessage = ""
                 lastPostCardTime = ""
+                UserDefaults.standard.removeObject(forKey: myBubbleCacheKey)
                 updateWidgetData()
             }
             .onReceive(NotificationCenter.default.publisher(for: .widgetSetBackground)) { note in
                 guard let raw = note.userInfo?["raw"] as? String,
-                      let newBg = BackgroundType(rawValue: raw) else { return }
+                      let newBg = BackgroundType.migrated(from: raw) else { return }
                 backgroundType = newBg
                 UserDefaults.standard.setEnum(newBg, forKey: DefaultsKey.background)
                 updateWidgetData(forcedBackground: newBg)
@@ -12472,16 +13447,15 @@ struct BubbleSNSView: View {
     // ベース名（テーマ固定）を返す
     private func baseBackgroundName(for type: BackgroundType) -> String {
         switch type {
-        case .sunset:     return "海岸"
-        case .forest:     return "森"
-        case .sakura:     return "桜"
-        case .seafloor:   return "海底"
-        case .desert:     return "砂漠"
-        case .stars:      return "大空"
-        case .city:       return "町"
-        case .snowycity:  return "雪の町"
-        case .beach:      return "浜辺"     // 🆕 追加
-        case .urban:      return "都会"     // 🆕 追加
+        case .sunset:     return "水平線"
+        case .desert:     return "一本道"
+        case .beach:      return "カフェ"
+        case .forest:     return "木漏れ日"
+        case .city:       return "鳥居"
+        case .urban:      return "ベランダ"
+        case .stars:      return "風車と丘"
+        case .sakura:     return "桜と水鏡"
+        case .snowycity:  return "雪と街灯"
         }
     }
 
@@ -12491,7 +13465,6 @@ struct BubbleSNSView: View {
         case .sunset:    return "sunset"
         case .forest:    return "forest"
         case .sakura:    return "sakura"
-        case .seafloor:  return "seafloor"
         case .desert:    return "desert"
         case .stars:     return "stars"
         case .city:      return "city"
@@ -12512,14 +13485,19 @@ struct BubbleSNSView: View {
         let all = myBubbles + likedPosts
         let merged = Dictionary(grouping: all, by: { $0.docId ?? $0.id.uuidString })
             .compactMap { _, group -> Bubble? in
-                guard var first = group.first else { return nil }
-                let mergedTags = Set(group.flatMap(\.tags))
-                first.tags = BubbleTag.allCases.filter { mergedTags.contains($0) }
-                var mergedPrivateTags = Set(group.flatMap(\.privateTags))
-                if let docId = first.docId {
-                    mergedPrivateTags.formUnion(privateTagStore.tags(for: docId))
+                let preferredGroup = group.sorted {
+                    if $0.isMine != $1.isMine { return $0.isMine && !$1.isMine }
+                    if $0.isPrivate != $1.isPrivate { return $0.isPrivate && !$1.isPrivate }
+                    return $0.timestamp > $1.timestamp
                 }
-                first.privateTags = mergedPrivateTags.sorted()
+                guard var first = preferredGroup.first else { return nil }
+                var tagGroups = group.map(\.tags)
+                if let docId = first.docId {
+                    tagGroups.append(tagStore.tags(for: docId))
+                }
+                first.tags = mergedOrderedTags(tagGroups, preferredOrder: tagStore.library)
+                first.isMine = group.contains(where: \.isMine)
+                first.isPrivate = group.contains(where: \.isPrivate)
                 return first
             }
         return merged.sorted { $0.timestamp > $1.timestamp }
@@ -12537,8 +13515,16 @@ struct BubbleSNSView: View {
                 fetchNextDiaryRemotePage()
             },
             onDelete: { deleteMyBubble($0) },
-            onEdited: { target, newText in
-                applyDiaryEdit(target: target, newText: newText)
+            onEdited: { target, newText, newTags, newIsPrivate in
+                applyDiaryEdit(
+                    target: target,
+                    newText: newText,
+                    newTags: newTags,
+                    newIsPrivate: newIsPrivate
+                )
+            },
+            onTogglePrivate: { target in
+                toggleBubblePrivacy(target)
             },
             onBlock: { blockedUserId in
                 blockedUserIds.insert(blockedUserId)
@@ -12548,25 +13534,33 @@ struct BubbleSNSView: View {
             },
             phase: phase
         )
-        .opacity(0.8)
     }
 
-    private func applyDiaryEdit(target: Bubble, newText: String) {
+    private func applyDiaryEdit(target: Bubble, newText: String, newTags: [String], newIsPrivate: Bool) {
         if let id = target.docId, let idx = myBubbles.firstIndex(where: { $0.docId == id }) {
             myBubbles[idx].message = newText
+            myBubbles[idx].tags = newTags
+            myBubbles[idx].isPrivate = newIsPrivate
+            persistMyBubblesCache()
         }
 
         // 画面上の自分バブルにも即反映
         if let id = target.docId {
             if let idx = bubbles.firstIndex(where: { $0.docId == id }) {
                 bubbles[idx].message = newText
+                bubbles[idx].tags = newTags
+                bubbles[idx].isPrivate = newIsPrivate
                 if bubbles[idx].isMine { persistentMyBubble = bubbles[idx] }
             } else if let mineIdx = bubbles.firstIndex(where: \.isMine) {
                 bubbles[mineIdx].message = newText
+                bubbles[mineIdx].tags = newTags
+                bubbles[mineIdx].isPrivate = newIsPrivate
                 persistentMyBubble = bubbles[mineIdx]
             }
         } else if let mineIdx = bubbles.firstIndex(where: \.isMine) {
             bubbles[mineIdx].message = newText
+            bubbles[mineIdx].tags = newTags
+            bubbles[mineIdx].isPrivate = newIsPrivate
             persistentMyBubble = bubbles[mineIdx]
         }
 
@@ -12710,9 +13704,11 @@ struct BubbleSNSView: View {
         let lineHeight: CGFloat = 22
         let visibleLines: CGFloat = 7
         let contentHeight = lineHeight * visibleLines + contentPadding * 2
+        let labelOffsetX: CGFloat = 14
+        let labelOffsetY: CGFloat = -12
+        let labelCornerRadius: CGFloat = 6
+        let labelBorderLineWidth: CGFloat = 1.35
         let isBlackTheme = (ThemeAccent.current == .black)
-        let labelCutoutWidth: CGFloat = overlayLabelSize.width
-        let labelCutoutHeight: CGFloat = overlayLabelSize.height
         let displayMessage = overlayDisplayMessage(for: bubble)
         let shouldHoldForTranslation = overlayShouldHoldForTranslation(for: bubble)
 
@@ -12792,7 +13788,7 @@ struct BubbleSNSView: View {
                                 .foregroundColor(.white.opacity(0.84))
                             }
                             .buttonStyle(.plain)
-                            .accessibilityLabel(overlayShowOriginalText ? "翻訳を表示する" : "原文を表示する")
+                            .accessibilityLabel(overlayShowOriginalText ? L.showTranslation : L.showOriginal)
                         } else if overlayCanTranslate(bubble) {
                             overlayMetaDivider()
                                 .padding(.horizontal, 7)
@@ -12832,6 +13828,16 @@ struct BubbleSNSView: View {
                             text: L.myPost
                         )
 
+                        if bubble.isPrivate {
+                            overlayMetaDivider()
+                                .padding(.horizontal, 7)
+
+                            overlayMetaText(
+                                systemImage: "lock.fill",
+                                text: L.private
+                            )
+                        }
+
                         Spacer(minLength: 0)
                     } else {
                         overlayMetaText(
@@ -12854,25 +13860,23 @@ struct BubbleSNSView: View {
                 .animation(nil, value: overlayShowOriginalText)
             }
             .padding(.vertical, 14)
+            .modifier(OverlayPanelSurfaceModifier())
+            .background(alignment: .topLeading) {
+                overlayPanelFill(
+                    labelOffsetX: labelOffsetX,
+                    labelOffsetY: labelOffsetY,
+                    labelCornerRadius: labelCornerRadius
+                )
+            }
             .overlay {
-                ZStack(alignment: .topLeading) {
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .stroke(
-                            Color.white.opacity(0.82),
-                            style: StrokeStyle(lineWidth: 1.9, lineCap: .round, lineJoin: .round)
-                        )
-
-                    // ラベル領域の切り欠き（ラベル枠とぴったり合わせる）
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .frame(width: labelCutoutWidth, height: labelCutoutHeight)
-                        .offset(x: 14, y: -12)
-                        .blendMode(.destinationOut)
-                }
-                .compositingGroup()
+                overlayPanelBorder(
+                    labelOffsetX: labelOffsetX,
+                    labelBorderLineWidth: labelBorderLineWidth
+                )
             }
             .overlay(alignment: .topLeading) {
                 HStack(spacing: 6) {
-                    Text(L.isEn ? "whisper" : "つぶやき/Whisper")
+                    Text(L.whisperLabel)
                         .font(.rpgTitle(11))
                         .rpgKerningTitle()
                         .foregroundColor(isBlackTheme ? .white : .black)
@@ -12882,22 +13886,83 @@ struct BubbleSNSView: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 4)
                 .overlay(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .stroke(Color.white.opacity(0.80), lineWidth: 1.2)
+                    RoundedRectangle(cornerRadius: labelCornerRadius, style: .continuous)
+                        .stroke(.white.opacity(0.24), lineWidth: labelBorderLineWidth)
                 )
                 .background(GeometryReader { g in
-                    Color.clear.onAppear { overlayLabelSize = g.size }
+                    Color.clear
+                        .onAppear { overlayLabelSize = g.size }
+                        .onChange(of: g.size) { _, newSize in
+                            overlayLabelSize = newSize
+                        }
                 })
-                .offset(x: 14, y: -12)
+                .offset(x: labelOffsetX, y: labelOffsetY)
             }
             
             .shadow(color: .black.opacity(0.35), radius: 18, x: 0, y: 10)
             .padding(.horizontal, 12)
-            .offset(y: -80)
+            .offset(y: -100)
             .opacity(overlayPanelOpacity)
             .scaleEffect(overlayPanelScale)
             .allowsHitTesting(overlayIsInteractive)
         }
+    }
+
+    private func overlayPanelFill(
+        labelOffsetX: CGFloat,
+        labelOffsetY: CGFloat,
+        labelCornerRadius: CGFloat
+    ) -> some View {
+        GeometryReader { proxy in
+            Path { path in
+                path.addRoundedRect(
+                    in: CGRect(origin: .zero, size: proxy.size),
+                    cornerSize: CGSize(width: 20, height: 20)
+                )
+                if overlayLabelSize.width > 0, overlayLabelSize.height > 0 {
+                    path.addRoundedRect(
+                        in: CGRect(
+                            x: labelOffsetX,
+                            y: labelOffsetY,
+                            width: overlayLabelSize.width,
+                            height: overlayLabelSize.height
+                        ),
+                        cornerSize: CGSize(width: labelCornerRadius, height: labelCornerRadius)
+                    )
+                }
+            }
+            .fill(Color.black.opacity(0.46))
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func overlayPanelBorder(
+        labelOffsetX: CGFloat,
+        labelBorderLineWidth: CGFloat
+    ) -> some View {
+        let panelBorderLineWidth: CGFloat = 1.35
+        let cutoutInset = max(panelBorderLineWidth, labelBorderLineWidth) / 2
+
+        return ZStack(alignment: .topLeading) {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .stroke(.white.opacity(0.2), lineWidth: panelBorderLineWidth)
+
+            if overlayLabelSize.width > 0, overlayLabelSize.height > 0 {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color.black)
+                    .frame(
+                        width: overlayLabelSize.width + labelBorderLineWidth,
+                        height: overlayLabelSize.height + labelBorderLineWidth
+                    )
+                    .offset(
+                        x: labelOffsetX - cutoutInset,
+                        y: -12 - cutoutInset
+                    )
+                    .blendMode(.destinationOut)
+            }
+        }
+        .compositingGroup()
+        .allowsHitTesting(false)
     }
 
     @ViewBuilder
@@ -12948,22 +14013,22 @@ struct BubbleSNSView: View {
 
     private var overlayOriginalToggleLabel: String {
         if overlayShowOriginalText {
-            return "翻訳文"
+            return L.translatedText
         }
         if let code = overlayTranslationSourceLanguageCode {
-            return "原文 \(displayLanguageName(forLanguageCode: code))"
+            return L.originalText(displayLanguageName(forLanguageCode: code))
         }
-        return "原文"
+        return L.originalText(nil)
     }
 
     private var overlayTranslateActionLabel: String {
         if overlayIsTranslating {
-            return "翻訳中…"
+            return L.translating
         }
         if let code = overlayTranslationSourceLanguageCode {
-            return "翻訳する（\(displayLanguageName(forLanguageCode: code))）"
+            return L.translateAction(displayLanguageName(forLanguageCode: code))
         }
-        return "翻訳する"
+        return L.translateAction(nil)
     }
 
     private func overlayMetaText(systemImage: String, text: String) -> some View {
@@ -13123,7 +14188,7 @@ struct BubbleSNSView: View {
         }
         stopTypewriter()
 
-        // ② 閉じた直後：バブルは既にタップ時に弾けているので、新バブルをフェードイン
+        // ② 閉じた直後に新しい表示へつなぐ
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
             showOverlay = false
 
@@ -13259,15 +14324,14 @@ struct BubbleSNSView: View {
     }
 
     private var preferredTranslationLanguageCode: String {
-        let preferred = Locale.preferredLanguages.first ?? "ja"
-        return String(preferred.split(separator: "-").first ?? "ja")
+        canonicalLanguageCode(AppLanguage.current.rawValue)
     }
 
     private var overlayTranslationStatusText: String {
         guard let code = overlayTranslationSourceLanguageCode else {
-            return "翻訳済み"
+            return L.translationReady(nil)
         }
-        return "翻訳済み（\(displayLanguageName(forLanguageCode: code))）"
+        return L.translationReady(displayLanguageName(forLanguageCode: code))
     }
 
     private func overlayDisplayMessage(for bubble: Bubble) -> String {
@@ -13284,7 +14348,28 @@ struct BubbleSNSView: View {
     private func overlayCanTranslate(_ bubble: Bubble) -> Bool {
         bubble.isMine == false
         && overlayTranslationSourceLanguageCode != nil
+        && overlayShouldSuppressTranslation(for: bubble.message) == false
         && overlayTranslatedText == nil
+    }
+
+    private func containsJapaneseScript(_ text: String) -> Bool {
+        text.unicodeScalars.contains { scalar in
+            switch scalar.value {
+            case 0x3040...0x309F, // Hiragana
+                 0x30A0...0x30FF, // Katakana
+                 0x31F0...0x31FF, // Katakana Phonetic Extensions
+                 0xFF66...0xFF9F: // Halfwidth Katakana
+                return true
+            default:
+                return false
+            }
+        }
+    }
+
+    private func overlayShouldSuppressTranslation(for text: String) -> Bool {
+        let preferred = canonicalLanguageCode(preferredTranslationLanguageCode)
+        guard preferred == "ja" else { return false }
+        return containsJapaneseScript(text)
     }
 
     private func reliableDetectedLanguageCode(for text: String) -> String? {
@@ -13330,7 +14415,7 @@ struct BubbleSNSView: View {
         overlayTranslationSourceText = ""
         overlayTranslationSourceLanguageCode = nil
         overlayTranslationBubbleKey = nil
-        overlayTranslationConfiguration = nil
+        // Configuration は nil にしない（invalidate() で再利用するため）
         overlayIsTranslating = false
         overlayShowOriginalText = false
     }
@@ -13351,9 +14436,10 @@ struct BubbleSNSView: View {
 
         guard let rawLanguage = reliableDetectedLanguageCode(for: sourceText) else { return }
 
-        let normalizedSource = normalizedLanguageCode(rawLanguage)
-        let normalizedTarget = normalizedLanguageCode(preferredTranslationLanguageCode)
+        let normalizedSource = canonicalLanguageCode(rawLanguage)
+        let normalizedTarget = canonicalLanguageCode(preferredTranslationLanguageCode)
         guard normalizedSource != normalizedTarget else { return }
+        guard overlayShouldSuppressTranslation(for: sourceText) == false else { return }
 
         overlayTranslationSourceText = sourceText
         overlayTranslationSourceLanguageCode = rawLanguage
@@ -13364,8 +14450,9 @@ struct BubbleSNSView: View {
         guard overlayIsTranslating == false else { return }
         guard overlayTranslatedText == nil else { return }
         guard let rawLanguage = overlayTranslationSourceLanguageCode else { return }
-        let normalizedSource = normalizedLanguageCode(rawLanguage)
-        let normalizedTarget = normalizedLanguageCode(preferredTranslationLanguageCode)
+        guard overlayShouldSuppressTranslation(for: overlayTranslationSourceText) == false else { return }
+        let normalizedSource = canonicalLanguageCode(rawLanguage)
+        let normalizedTarget = canonicalLanguageCode(preferredTranslationLanguageCode)
         guard normalizedSource != normalizedTarget else { return }
 
         if let bubbleKey = overlayTranslationBubbleKey,
@@ -13383,19 +14470,52 @@ struct BubbleSNSView: View {
         }
 
         overlayIsTranslating = true
-        overlayTranslationConfiguration = TranslationSession.Configuration(
-            source: Locale.Language(identifier: rawLanguage),
-            target: Locale.Language(identifier: normalizedTarget)
-        )
+        let src = Locale.Language(identifier: canonicalLanguageCode(rawLanguage))
+        let tgt = Locale.Language(identifier: normalizedTarget)
+        if overlayTranslationConfiguration != nil {
+            // 既存のConfigurationを更新 → invalidate()でtranslationTaskを再発火
+            overlayTranslationConfiguration?.source = src
+            overlayTranslationConfiguration?.target = tgt
+            overlayTranslationConfiguration?.invalidate()
+        } else {
+            // 初回のみ新規作成（nil → non-nil でtranslationTaskが発火）
+            overlayTranslationConfiguration = TranslationSession.Configuration(
+                source: src,
+                target: tgt
+            )
+        }
     }
 
-    private func normalizedLanguageCode(_ code: String) -> String {
-        String(code.split(separator: "-").first ?? Substring(code))
+    private func canonicalLanguageCode(_ code: String) -> String {
+        let normalized = code
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "_", with: "-")
+            .lowercased()
+
+        switch normalized {
+        case "zh-hans", "zh-cn", "zh-sg":
+            return "zh-Hans"
+        case "zh-hant", "zh-tw", "zh-hk", "zh-mo":
+            return "zh-Hant"
+        case "pt-br":
+            return "pt-BR"
+        default:
+            return String(normalized.split(separator: "-").first ?? Substring(normalized))
+        }
     }
 
     private func displayLanguageName(forLanguageCode code: String) -> String {
-        let normalized = normalizedLanguageCode(code)
-        let locale = Locale(identifier: Locale.preferredLanguages.first ?? "ja")
+        let normalized = canonicalLanguageCode(code)
+        let locale = Locale(identifier: L.dateLocaleId)
+        if normalized == "zh-Hans" {
+            return locale.localizedString(forIdentifier: "zh-Hans") ?? "简体中文"
+        }
+        if normalized == "zh-Hant" {
+            return locale.localizedString(forIdentifier: "zh-Hant") ?? "繁體中文"
+        }
+        if normalized == "pt-BR" {
+            return locale.localizedString(forIdentifier: "pt-BR") ?? "Português (Brasil)"
+        }
         if let languageName = locale.localizedString(forLanguageCode: normalized) {
             return languageName
         }
@@ -13458,6 +14578,8 @@ struct BubbleSNSView: View {
         if blockedUserIds.contains(uid) { return nil }
         // 非表示にした投稿は除外
         if HiddenPostsManager.isHidden(docId: odoc) { return nil }
+        // 他人の非公開投稿は除外
+        if (data["isPrivate"] as? Bool) == true { return nil }
         return makeDisplayBubble(from: doc, excluding: current)
     }
 
@@ -13484,64 +14606,76 @@ struct BubbleSNSView: View {
 
         guard let rawLanguage = reliableDetectedLanguageCode(for: sourceText) else { return false }
 
-        return normalizedLanguageCode(rawLanguage) == normalizedLanguageCode(preferredTranslationLanguageCode)
+        return canonicalLanguageCode(rawLanguage) == canonicalLanguageCode(preferredTranslationLanguageCode)
     }
     private func fetchMyBubbles() {
         myDiaryCursor = nil
-        hasMoreMyDiary = true
-        myBubbles = []
+        hasMoreMyDiary = false
+        myBubbles = loadCachedMyBubbles()
         fetchNextMyBubblesPage()
     }
 
     private func fetchNextMyBubblesPage(completion: (() -> Void)? = nil) {
         guard !isLoadingMyDiaryPage else { completion?(); return }
-        guard hasMoreMyDiary else { completion?(); return }
 
         isLoadingMyDiaryPage = true
         let db = Firestore.firestore()
-        var query = db.collection("bubbles")
-            .whereField("userId", isEqualTo: UserManager.shared.userId)
-            .order(by: "timestamp", descending: true)
-            .limit(to: diaryRemotePageSize)
+        let userIds = myBubbleFetchUserIds()
+        let group = DispatchGroup()
+        var fetchedDocs: [QueryDocumentSnapshot] = []
+        var firstError: Error?
 
-        if let cursor = myDiaryCursor {
-            query = query.start(afterDocument: cursor)
+        for userId in userIds {
+            group.enter()
+            db.collection("bubbles")
+                .whereField("userId", isEqualTo: userId)
+                .getDocuments { snapshot, error in
+                    defer { group.leave() }
+                    if let error {
+                        if firstError == nil { firstError = error }
+                        return
+                    }
+                    guard let docs = snapshot?.documents else { return }
+                    fetchedDocs.append(contentsOf: docs)
+                }
         }
 
-        query.getDocuments { snapshot, error in
+        group.notify(queue: .main) {
             defer { isLoadingMyDiaryPage = false; completion?() }
-            if let error = error {
+            if let error = firstError {
                 print("fetchNextMyBubblesPage error:", error)
-                // フォールバック: インデックス未整備などでページングqueryが失敗した場合は旧方式で取得
                 fetchMyBubblesFallbackAll()
-                return
-            }
-            guard let docs = snapshot?.documents else {
-                hasMoreMyDiary = false
                 return
             }
 
             var page: [Bubble] = []
-            page.reserveCapacity(docs.count)
-            for doc in docs {
+            page.reserveCapacity(fetchedDocs.count)
+            let uniqueDocs = Dictionary(grouping: fetchedDocs, by: \.documentID)
+                .compactMap { $0.value.max(by: { lhs, rhs in
+                    let lhsTime = (lhs.data()["timestamp"] as? Timestamp)?.dateValue() ?? .distantPast
+                    let rhsTime = (rhs.data()["timestamp"] as? Timestamp)?.dateValue() ?? .distantPast
+                    return lhsTime < rhsTime
+                }) }
+                .sorted {
+                    let lhsTime = ($0.data()["timestamp"] as? Timestamp)?.dateValue() ?? .distantPast
+                    let rhsTime = ($1.data()["timestamp"] as? Timestamp)?.dateValue() ?? .distantPast
+                    return lhsTime > rhsTime
+                }
+            for doc in uniqueDocs {
                 if let b = mapDocToBubble(doc, isMine: true) { page.append(b) }
             }
 
-            let merged = (myBubbles + page)
-            let unique = Dictionary(grouping: merged, by: { $0.docId ?? $0.id.uuidString })
-                .compactMap { $0.value.first }
-                .sorted { $0.timestamp > $1.timestamp }
-            myBubbles = unique
-
-            myDiaryCursor = docs.last
-            hasMoreMyDiary = docs.count == diaryRemotePageSize
+            myBubbles = mergedMyBubbles(remote: page, cached: loadCachedMyBubbles())
+            myDiaryCursor = nil
+            hasMoreMyDiary = false
+            persistMyBubblesCache()
 
             // ★ 自分バブルをタイムラインに配置（bubbles 配列に統合）
-            let recent = unique.prefix(3).map { (message: $0.message, timestamp: $0.timestamp) }
+            let recent = myBubbles.prefix(3).map { (message: $0.message, timestamp: $0.timestamp) }
             myRecentMessages = Array(recent)
             myMessageRotationIndex = 0
 
-            if unique.first != nil {
+            if myBubbles.first != nil {
                 self.addMyBubbleToArray()
             }
             if self.initialBubblesLoaded && !self.bubblesReady { self.bubblesReady = true }
@@ -13551,34 +14685,61 @@ struct BubbleSNSView: View {
 
     private func fetchMyBubblesFallbackAll() {
         let db = Firestore.firestore()
-        db.collection("bubbles")
-            .whereField("userId", isEqualTo: UserManager.shared.userId)
-            .getDocuments { snapshot, error in
-                if let error = error {
-                    print("fetchMyBubblesFallbackAll error:", error)
-                    return
-                }
-                guard let docs = snapshot?.documents else { return }
-                var list: [Bubble] = []
-                list.reserveCapacity(docs.count)
-                for doc in docs {
-                    if let b = mapDocToBubble(doc, isMine: true) { list.append(b) }
-                }
-                list.sort { $0.timestamp > $1.timestamp }
-                myBubbles = list
-                myDiaryCursor = nil
-                hasMoreMyDiary = false
+        let userIds = myBubbleFetchUserIds()
+        let group = DispatchGroup()
+        var fetchedDocs: [QueryDocumentSnapshot] = []
 
-                let recent = list.prefix(3).map { (message: $0.message, timestamp: $0.timestamp) }
-                myRecentMessages = Array(recent)
-                myMessageRotationIndex = 0
-
-                if list.first != nil {
-                    addMyBubbleToArray()
+        for userId in userIds {
+            group.enter()
+            db.collection("bubbles")
+                .whereField("userId", isEqualTo: userId)
+                .getDocuments { snapshot, error in
+                    defer { group.leave() }
+                    if let error {
+                        print("fetchMyBubblesFallbackAll error:", error)
+                        return
+                    }
+                    fetchedDocs.append(contentsOf: snapshot?.documents ?? [])
                 }
-                if initialBubblesLoaded && !bubblesReady { bubblesReady = true }
-                updateWidgetData()
+        }
+
+        group.notify(queue: .main) {
+            let uniqueDocs = Dictionary(grouping: fetchedDocs, by: \.documentID)
+                .compactMap { $0.value.max(by: { lhs, rhs in
+                    let lhsTime = (lhs.data()["timestamp"] as? Timestamp)?.dateValue() ?? .distantPast
+                    let rhsTime = (rhs.data()["timestamp"] as? Timestamp)?.dateValue() ?? .distantPast
+                    return lhsTime < rhsTime
+                }) }
+            var list: [Bubble] = []
+            list.reserveCapacity(uniqueDocs.count)
+            for doc in uniqueDocs {
+                if let b = mapDocToBubble(doc, isMine: true) { list.append(b) }
             }
+            list.sort { $0.timestamp > $1.timestamp }
+            myBubbles = mergedMyBubbles(remote: list, cached: loadCachedMyBubbles())
+            myDiaryCursor = nil
+            hasMoreMyDiary = false
+            persistMyBubblesCache()
+
+            let recent = myBubbles.prefix(3).map { (message: $0.message, timestamp: $0.timestamp) }
+            myRecentMessages = Array(recent)
+            myMessageRotationIndex = 0
+
+            if myBubbles.first != nil {
+                addMyBubbleToArray()
+            }
+            if initialBubblesLoaded && !bubblesReady { bubblesReady = true }
+            updateWidgetData()
+        }
+    }
+
+    private func myBubbleFetchUserIds() -> [String] {
+        let current = UserManager.shared.userId
+        let legacy = UserManager.shared.legacyLocalId
+        if current == legacy {
+            return [current]
+        }
+        return [current, legacy]
     }
 
     private func fetchNextDiaryRemotePage() {
@@ -13775,7 +14936,7 @@ struct BubbleSNSView: View {
             "size": bubble.size,
             "timestamp": Timestamp(date: bubble.timestamp),
             "userId": UserManager.shared.userId,
-            "tags": bubble.tags.map(\.rawValue)
+            "tags": bubble.tags
         ]
         db.collection("bubbles").addDocument(data: data) { error in
             if let error = error { print("saveBubbleToFirestore error:", error); completion(nil); return }
@@ -13785,6 +14946,35 @@ struct BubbleSNSView: View {
 
     private func deleteBubbleFromFirestore(docId: String, completion: @escaping () -> Void) {
         Firestore.firestore().collection("bubbles").document(docId).delete { _ in completion() }
+    }
+
+    /// 公開/非公開を切り替え（記憶画面のメニューから呼ばれる）
+    private func toggleBubblePrivacy(_ bubble: Bubble) {
+        guard let docId = bubble.docId else { return }
+        let newPrivate = !bubble.isPrivate
+        // ローカル即時反映
+        if let idx = myBubbles.firstIndex(where: { $0.docId == docId }) {
+            myBubbles[idx].isPrivate = newPrivate
+            persistMyBubblesCache()
+        }
+        if let idx = bubbles.firstIndex(where: { $0.docId == docId }) {
+            bubbles[idx].isPrivate = newPrivate
+        }
+        // Firestore更新
+        FirestoreService.updatePrivacy(docId: docId, isPrivate: newPrivate) { result in
+            if case .failure(let err) = result {
+                print("❌ updatePrivacy error:", err)
+                // 失敗時はロールバック
+                if let idx = self.myBubbles.firstIndex(where: { $0.docId == docId }) {
+                    self.myBubbles[idx].isPrivate = !newPrivate
+                    self.persistMyBubblesCache()
+                }
+                if let idx = self.bubbles.firstIndex(where: { $0.docId == docId }) {
+                    self.bubbles[idx].isPrivate = !newPrivate
+                }
+            }
+        }
+        HapticManager.selection()
     }
 
     // ==== Public API (機能名そのまま) ====
@@ -13802,6 +14992,66 @@ struct BubbleSNSView: View {
 
     private func fetchMyBubblesLegacyMap(_ docs: [QueryDocumentSnapshot]) -> [Bubble] { // 互換用途のヘルパ（使っていないが残置）
         docs.compactMap { mapDocToBubble($0, isMine: true) }
+    }
+
+    private var myBubbleCacheKey: String {
+        "cached_my_bubbles_v1_\(UserManager.shared.userId)"
+    }
+
+    private func loadCachedMyBubbles() -> [Bubble] {
+        guard let data = UserDefaults.standard.data(forKey: myBubbleCacheKey),
+              let entries = try? JSONDecoder().decode([CachedMyBubbleEntry].self, from: data) else {
+            return []
+        }
+
+        return entries.map { entry in
+            var bubble = createBubble(
+                position: makePosition(size: .random(in: effectiveBubbleSizeRange)),
+                size: .random(in: effectiveBubbleSizeRange),
+                message: entry.message,
+                isMine: true,
+                tags: entry.tags
+            )
+            bubble.timestamp = entry.timestamp
+            bubble.docId = entry.docId
+            bubble.isPrivate = entry.isPrivate
+            bubble.userId = entry.userId
+            return bubble
+        }
+    }
+
+    private func persistMyBubblesCache() {
+        let entries = myBubbles.map { bubble in
+            CachedMyBubbleEntry(
+                localId: bubble.id.uuidString,
+                docId: bubble.docId,
+                message: bubble.message,
+                timestamp: bubble.timestamp,
+                tags: bubble.tags,
+                isPrivate: bubble.isPrivate,
+                userId: bubble.userId
+            )
+        }
+        guard let data = try? JSONEncoder().encode(entries) else { return }
+        UserDefaults.standard.set(data, forKey: myBubbleCacheKey)
+    }
+
+    private func mergedMyBubbles(remote: [Bubble], cached: [Bubble]) -> [Bubble] {
+        let all = remote + cached
+        let merged = Dictionary(grouping: all, by: { $0.docId ?? "\($0.message)|\($0.timestamp.timeIntervalSince1970)" })
+            .compactMap { _, group -> Bubble? in
+                let preferred = group.sorted {
+                    if $0.isPrivate != $1.isPrivate { return $0.isPrivate && !$1.isPrivate }
+                    return $0.timestamp > $1.timestamp
+                }
+                guard var first = preferred.first else { return nil }
+                first.isMine = true
+                first.isPrivate = group.contains(where: \.isPrivate)
+                first.tags = mergedOrderedTags(group.map(\.tags))
+                return first
+            }
+            .sorted { $0.timestamp > $1.timestamp }
+        return merged
     }
 
     private func generateRandomLocalBubble(message: String) -> Bubble {
@@ -14002,30 +15252,28 @@ struct BubbleSNSView: View {
     private func fallbackWidgetBackgroundImage(for type: BackgroundType, phase: DayPhase) -> UIImage {
         let colors: [UIColor]
         switch (type, phase) {
-        // 海岸
+        // 水平線
         case (.sunset, .morning): colors = [UIColor(red: 0.60, green: 0.75, blue: 0.90, alpha: 1), UIColor(red: 0.85, green: 0.70, blue: 0.50, alpha: 1)]
         case (.sunset, .daytime): colors = [UIColor(red: 0.30, green: 0.60, blue: 0.85, alpha: 1), UIColor(red: 0.15, green: 0.40, blue: 0.70, alpha: 1)]
         case (.sunset, .evening): colors = [UIColor(red: 0.85, green: 0.40, blue: 0.30, alpha: 1), UIColor(red: 0.20, green: 0.15, blue: 0.35, alpha: 1)]
         case (.sunset, .night):   colors = [UIColor(red: 0.05, green: 0.08, blue: 0.20, alpha: 1), UIColor(red: 0.10, green: 0.15, blue: 0.35, alpha: 1)]
-        // 大空
+        // 風車と丘
         case (.stars, .night):    colors = [UIColor(red: 0.02, green: 0.02, blue: 0.10, alpha: 1), UIColor(red: 0.08, green: 0.06, blue: 0.20, alpha: 1)]
         case (.stars, _):         colors = [UIColor(red: 0.40, green: 0.60, blue: 0.90, alpha: 1), UIColor(red: 0.20, green: 0.35, blue: 0.70, alpha: 1)]
-        // 海底
-        case (.seafloor, _):      colors = [UIColor(red: 0.02, green: 0.12, blue: 0.25, alpha: 1), UIColor(red: 0.05, green: 0.20, blue: 0.35, alpha: 1)]
-        // 森
+        // 木漏れ日
         case (.forest, _):        colors = [UIColor(red: 0.10, green: 0.30, blue: 0.15, alpha: 1), UIColor(red: 0.05, green: 0.15, blue: 0.10, alpha: 1)]
-        // 桜
+        // 桜と水鏡
         case (.sakura, _):        colors = [UIColor(red: 0.90, green: 0.70, blue: 0.75, alpha: 1), UIColor(red: 0.60, green: 0.35, blue: 0.50, alpha: 1)]
-        // 砂漠
+        // 一本道
         case (.desert, _):        colors = [UIColor(red: 0.85, green: 0.70, blue: 0.45, alpha: 1), UIColor(red: 0.50, green: 0.30, blue: 0.15, alpha: 1)]
-        // 町
+        // 鳥居
         case (.city, .night):     colors = [UIColor(red: 0.08, green: 0.08, blue: 0.15, alpha: 1), UIColor(red: 0.15, green: 0.12, blue: 0.25, alpha: 1)]
         case (.city, _):          colors = [UIColor(red: 0.50, green: 0.55, blue: 0.65, alpha: 1), UIColor(red: 0.30, green: 0.32, blue: 0.40, alpha: 1)]
-        // 雪の町
+        // 雪と街灯
         case (.snowycity, _):     colors = [UIColor(red: 0.75, green: 0.82, blue: 0.90, alpha: 1), UIColor(red: 0.40, green: 0.50, blue: 0.65, alpha: 1)]
-        // 浜辺
+        // カフェ
         case (.beach, _):         colors = [UIColor(red: 0.55, green: 0.75, blue: 0.85, alpha: 1), UIColor(red: 0.30, green: 0.50, blue: 0.65, alpha: 1)]
-        // 都会
+        // ベランダ
         case (.urban, .night):    colors = [UIColor(red: 0.05, green: 0.05, blue: 0.12, alpha: 1), UIColor(red: 0.12, green: 0.10, blue: 0.22, alpha: 1)]
         case (.urban, _):         colors = [UIColor(red: 0.40, green: 0.42, blue: 0.50, alpha: 1), UIColor(red: 0.20, green: 0.22, blue: 0.30, alpha: 1)]
         default: colors = [UIColor(red: 0.10, green: 0.15, blue: 0.30, alpha: 1), UIColor(red: 0.05, green: 0.08, blue: 0.20, alpha: 1)]
@@ -14051,7 +15299,7 @@ struct BubbleSNSView: View {
         }
     }
 
-    private func addBubble(with message: String, tags: [BubbleTag] = [], privateTags: [String] = []) {
+    private func addBubble(with message: String, tags: [String] = [], isPrivate: Bool = false) {
         // 投稿時のHapticフィードバック
         HapticManager.medium()
 
@@ -14059,8 +15307,9 @@ struct BubbleSNSView: View {
         let pos = makePosition(size: size)
 
         var pending = createBubble(position: pos, size: size, message: message, isMine: true, tags: tags)
-        pending.privateTags = privateTags
+        pending.isPrivate = isPrivate
         myBubbles.insert(pending, at: 0) // 先にUIへ反映
+        persistMyBubblesCache()
 
         FirestoreService.addBubble(pending) { result in
             switch result {
@@ -14070,9 +15319,10 @@ struct BubbleSNSView: View {
                 AnalyticsService.postSubmitted(length: message.count)
                 if let idx = myBubbles.firstIndex(where: { $0.id == pending.id }) {
                     myBubbles[idx].docId = docId
-                    myBubbles[idx].privateTags = privateTags
+                    myBubbles[idx].isPrivate = isPrivate
                 }
-                PrivateTagStore.shared.setTags(privateTags, for: docId)
+                persistMyBubblesCache()
+                TagStore.shared.setTags(tags, for: docId)
 
                 myRecentMessages.insert((message: message, timestamp: Date()), at: 0)
                 if myRecentMessages.count > 3 { myRecentMessages = Array(myRecentMessages.prefix(3)) }
@@ -14103,6 +15353,7 @@ struct BubbleSNSView: View {
                 if let idx = myBubbles.firstIndex(where: { $0.id == pending.id }) {
                     withAnimation { myBubbles.remove(at: idx) }
                 }
+                persistMyBubblesCache()
             }
         }
     }
@@ -14113,6 +15364,7 @@ struct BubbleSNSView: View {
                 switch result {
                 case .success:
                     withAnimation { myBubbles.removeAll { $0.docId == id } }
+                    persistMyBubblesCache()
                     refreshMyTimelineBubble()
                 case .failure(let err):
                     print("delete error:", err)
@@ -14120,6 +15372,7 @@ struct BubbleSNSView: View {
             }
         } else {
             withAnimation { myBubbles.removeAll { $0.id == bubble.id } }
+            persistMyBubblesCache()
             refreshMyTimelineBubble()
         }
     }
@@ -14139,6 +15392,7 @@ struct BubbleSNSView: View {
             bubbles[idx].message = myBubbles[0].message
             bubbles[idx].docId = myBubbles[0].docId
             bubbles[idx].tags = myBubbles[0].tags
+            bubbles[idx].isPrivate = myBubbles[0].isPrivate
             persistentMyBubble = bubbles[idx]
         } else {
             addMyBubbleToArray()
@@ -14153,7 +15407,7 @@ struct BubbleSNSView: View {
     private func updateBubbles() {
         for i in bubbles.indices {
             var b = bubbles[i]
-            b.wobblePhase += 0.066
+            b.wobblePhase += 0.038
             b.scaleX = 1.0 + 0.03 * CGFloat(sin(b.wobblePhase * 2))
             b.scaleY = 1.0 + 0.03 * CGFloat(cos(b.wobblePhase * 2))
             if b.isStar || shapeType == .snowflake {
@@ -14180,7 +15434,13 @@ struct BubbleSNSView: View {
 
     /// タップ時バネ演出 → 戻ったらオーバーレイ表示
     private func tapBubbleWithBounce(_ bubble: Bubble) {
-        softTapHaptic()
+        guard !bubbleTapLock else { return }
+        bubbleTapLock = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+            if !showOverlay {
+                bubbleTapLock = false
+            }
+        }
         selectedBubble = bubble
         tappedBubbleScale = 1.0
         // ギュッと縮む
@@ -14196,15 +15456,7 @@ struct BubbleSNSView: View {
         }
     }
 
-    private func explodeBubble(_ bubble: Bubble) {
-        guard !bubbleTapLock else { return }
-        bubbleTapLock = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-            if !showOverlay {
-                bubbleTapLock = false
-            }
-        }
-        // タップした瞬間にバブルを弾けさせる（メッセージ表示前）
+    private func playBubblePopEffect(for bubble: Bubble) {
         explodingBubbleIDs.insert(bubble.id)
         SFXManager.shared.playPop()
 
@@ -14222,26 +15474,31 @@ struct BubbleSNSView: View {
                 miniColor: bubble.bubbleColorType
             ))
         }
+    }
 
+    private func explodeBubble(_ bubble: Bubble) {
+        playBubblePopEffect(for: bubble)
+        openBubbleOverlay(bubble)
+    }
+
+    private func openBubbleOverlay(_ bubble: Bubble) {
         if bubble.isMine {
-            explodeMyBubble(bubble)
+            openMyBubbleOverlay(bubble)
             return
         }
 
         AnalyticsService.bubbleOpened(isMine: false)
-
         if let id = bubble.docId { lastPoppedDocId = id }
         selectedBubble = bubble
 
-        // 弾けた後に少し間を置いてメッセージ表示
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
             showOverlay = true
         }
         LocalAnalyticsCounters.incrementBubblePop()
     }
 
-    /// 自分のバブルタップ：弾けた後にオーバーレイ表示
-    private func explodeMyBubble(_ bubble: Bubble) {
+    /// 自分のバブルタップ：そのままオーバーレイ表示
+    private func openMyBubbleOverlay(_ bubble: Bubble) {
         AnalyticsService.bubbleOpened(isMine: true)
         selectedBubble = bubble
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
@@ -15054,15 +16311,18 @@ enum FirestoreService {
         let currentUserId = UserManager.shared.userId
         // ★ デバッグ: 投稿時のuserIdを確認（実際にFirestoreに保存される値）
         print("💾 [FirestoreService.addBubble] userId=\(currentUserId), authUID=\(UserManager.shared.authUID ?? "nil"), firebaseUID=\(Auth.auth().currentUser?.uid ?? "nil")")
-        let data: [String: Any] = [
+        var data: [String: Any] = [
             "message": bubble.message,
             "x": bubble.position.x,
             "y": bubble.position.y,
             "size": bubble.size,
             "timestamp": Timestamp(date: bubble.timestamp),
             "userId": currentUserId,
-            "tags": bubble.tags.map(\.rawValue)
+            "tags": bubble.tags
         ]
+        if bubble.isPrivate {
+            data["isPrivate"] = true
+        }
         ref.setData(data) { err in
             if let err = err { completion(.failure(err)) }
             else { completion(.success(ref.documentID)) }
@@ -15071,6 +16331,24 @@ enum FirestoreService {
 
     static func updateMessage(docId: String, newMessage: String, completion: @escaping (Result<Void, Error>) -> Void) {
         db.collection("bubbles").document(docId).updateData(["message": newMessage]) { err in
+            if let err = err { completion(.failure(err)) } else { completion(.success(())) }
+        }
+    }
+
+    static func updateBubble(docId: String, newMessage: String, tags: [String], isPrivate: Bool, completion: @escaping (Result<Void, Error>) -> Void) {
+        let data: [String: Any] = [
+            "message": newMessage,
+            "tags": tags,
+            "isPrivate": isPrivate ? true : FieldValue.delete()
+        ]
+        db.collection("bubbles").document(docId).updateData(data) { err in
+            if let err = err { completion(.failure(err)) } else { completion(.success(())) }
+        }
+    }
+
+    static func updatePrivacy(docId: String, isPrivate: Bool, completion: @escaping (Result<Void, Error>) -> Void) {
+        let data: [String: Any] = isPrivate ? ["isPrivate": true] : ["isPrivate": FieldValue.delete()]
+        db.collection("bubbles").document(docId).updateData(data) { err in
             if let err = err { completion(.failure(err)) } else { completion(.success(())) }
         }
     }
@@ -15373,7 +16651,7 @@ struct TermsAgreementView: View {
             case .night:   return "_night"
             }
         }()
-        let bases = ["桜", "大空", "海岸", "都会"]
+        let bases = ["桜と水鏡", "風車と丘", "水平線", "ベランダ"]
         let base = bases[Int.random(in: 0..<bases.count)]
         return base + suffix
     }
@@ -16031,7 +17309,7 @@ struct TermsAgreementView: View {
                                 .foregroundStyle(isChecked ? .black.opacity(0.85) : .white.opacity(0.88))
                         }
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(isChecked ? (L.isEn ? "Agreed" : "同意済み") : (L.isEn ? "Tap to agree" : "タップして同意"))
+                            Text(isChecked ? L.agreed : L.tapToAgree)
                                 .font(.system(size: 11, weight: .bold))
                                 .foregroundStyle(isChecked ? Color(red: 0.73, green: 0.86, blue: 1.0) : .white.opacity(0.72))
                                 .opacity(isChecked ? 1 : (agreeHintPulse ? 1 : 0.28))
@@ -16430,37 +17708,22 @@ struct PaywallViewWithTerms: View {
         return packages.first
     }
 
-    private var heroTitle: String { L.isEn ? "Whisper more freely" : "つぶやきを\nもっと自由に" }
-    private var restoreLabel: String { L.isEn ? "Restore Purchases" : "購入を復元" }
-    private var loadingLabel: String { L.isEn ? "Loading plans..." : "プランを読み込み中..." }
-    private var noPlanLabel: String { L.isEn ? "No plans available right now." : "現在利用可能なプランがありません。" }
-    private var agreementNote: String {
-        L.isEn
-        ? "By subscribing, you agree to the Terms of Use and Privacy Policy."
-        : "登録を行うことで、利用規約とプライバシーポリシーに同意したものとみなされます。"
-    }
-    private var purchaseFailedLabel: String { L.isEn ? "Purchase failed. Please try again." : "購入に失敗しました。再度お試しください。" }
-    private var restoreFailedLabel: String { L.isEn ? "Restore failed. Please try again." : "復元に失敗しました。再度お試しください。" }
-    private var notSubscribedLabel: String { L.isEn ? "No active subscription was found." : "有効なサブスクリプションが見つかりませんでした。" }
+    private var heroTitle: String { L.paywallHeroTitle }
+    private var restoreLabel: String { L.restorePurchases }
+    private var loadingLabel: String { L.loadingPlans }
+    private var noPlanLabel: String { L.noPlansAvailable }
+    private var agreementNote: String { L.paywallAgreementNote }
+    private var purchaseFailedLabel: String { L.purchaseFailed }
+    private var restoreFailedLabel: String { L.restoreFailed }
+    private var notSubscribedLabel: String { L.noActiveSubscription }
 
     private var featureRows: [(icon: String, title: String, subtitle: String)] {
-        if L.isEn {
-            return [
-                ("nosign", "Ad-free", "Seamless experience"),
-                ("dial.low", "Bubble count (0-10)", "More or less, as you like"),
-                ("photo.on.rectangle.angled", "Premium backgrounds", "Another scene beyond the bubbles"),
-                ("tag", "Custom tags", "Organize your memories with private labels"),
-                ("eye.slash", "Profanity filter", "Focus only on what you want to read"),
-                ("pencil.and.scribble", "Edit your bubble text", "Refine your words anytime")
-            ]
-        }
         return [
-            ("nosign", "広告フリー", "シームレスな体験を"),
-            ("dial.low", "バブルの数変更（0個〜10個）", "多くても、少なくても"),
-            ("photo.on.rectangle.angled", "プレミアム背景解放", "泡の向こうに、もうひとつの景色"),
-            ("tag", "オリジナルタグ作成", "自分だけのラベルで、記憶をそっと整理"),
-            ("eye.slash", "暴言・汚言フィルター", "自分の見たい投稿だけに絞る"),
-            ("pencil.and.scribble", "バブルの内容編集", "気づいたとき、書きなおせばいい")
+            ("nosign", L.paywallFeatureAdFreeTitle, L.paywallFeatureAdFreeSubtitle),
+            ("dial.low", L.paywallFeatureBubbleCountTitle, L.paywallFeatureBubbleCountSubtitle),
+            ("photo.on.rectangle.angled", L.paywallFeatureBackgroundTitle, L.paywallFeatureBackgroundSubtitle),
+            ("eye.slash", L.paywallFeatureFilterTitle, L.paywallFeatureFilterSubtitle),
+            ("pencil.and.scribble", L.paywallFeatureEditTitle, L.paywallFeatureEditSubtitle)
         ]
     }
 
@@ -16515,7 +17778,7 @@ struct PaywallViewWithTerms: View {
                                 .lineSpacing(2 * metrics.scale)
                                 .minimumScaleFactor(0.8)
 
-                            Text(L.isEn ? "Unlock the full experience" : "すべての機能を解放しよう")
+                            Text(L.unlockFullExperience)
                                 .font(paywallRegularFont(metrics.subtitleSize))
                                 .foregroundStyle(.white.opacity(0.86))
                         }
@@ -16611,27 +17874,7 @@ struct PaywallViewWithTerms: View {
 
     @ViewBuilder
     private var paywallBackground: some View {
-        ZStack {
-            if let ui = UIImage(named: "都会_night") ?? UIImage(named: "都会") {
-                Image(uiImage: ui)
-                    .resizable()
-                    .scaledToFill()
-                    .blur(radius: 1)
-                    .overlay(
-                        LinearGradient(
-                            colors: [
-                                Color.black.opacity(0.55),
-                                Color(red: 0.03, green: 0.05, blue: 0.15).opacity(0.45),
-                                Color.black.opacity(0.65)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-            } else {
-                Color.black
-            }
-        }
+        PremiumPaywallBackdrop()
     }
 
     @State private var featureShimmerAngle: Double = 0
@@ -16758,7 +18001,7 @@ struct PaywallViewWithTerms: View {
                             .foregroundStyle(.white)
                             .minimumScaleFactor(0.82)
                         if isRecommended {
-                            Text(L.isEn ? "BEST" : "おすすめ")
+                            Text(L.best)
                                 .font(.system(size: 9 * metrics.scale, weight: .bold))
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 6 * metrics.scale)
@@ -16813,7 +18056,7 @@ struct PaywallViewWithTerms: View {
                 if isPurchasing {
                     ProgressView().tint(.white)
                 }
-                Text(L.isEn ? "Continue" : "はじめる")
+                Text(L.continueLabel)
                     .font(paywallBoldFont(metrics.purchaseButtonSize))
                     .foregroundStyle(.white)
             }
@@ -16914,59 +18157,59 @@ struct PaywallViewWithTerms: View {
     }
 
     private func paywallHeroFont(_ size: CGFloat) -> Font {
-        if L.isEn { return .custom("AvenirNext-DemiBold", size: size) }
+        if L.prefersLatinTypography { return .custom("AvenirNext-DemiBold", size: size) }
         return .custom("ZenKurenaido-Regular", size: size)
     }
 
     private func paywallBoldFont(_ size: CGFloat) -> Font {
-        if L.isEn { return .custom("AvenirNext-DemiBold", size: size) }
+        if L.prefersLatinTypography { return .custom("AvenirNext-DemiBold", size: size) }
         return .custom("ZenMaruGothic-Medium", size: size)
     }
 
     private func paywallRegularFont(_ size: CGFloat) -> Font {
-        if L.isEn { return .custom("AvenirNext-Regular", size: size) }
+        if L.prefersLatinTypography { return .custom("AvenirNext-Regular", size: size) }
         return .custom("ZenKurenaido-Regular", size: size)
     }
 
     private func packageTitle(for package: Package) -> String {
         switch package.packageType {
-        case .annual: return L.isEn ? "Yearly" : "年間"
-        case .monthly: return L.isEn ? "Monthly" : "毎月"
-        case .weekly: return L.isEn ? "Weekly" : "毎週"
-        case .lifetime: return L.isEn ? "Lifetime" : "買い切り"
+        case .annual: return L.yearlyPlan
+        case .monthly: return L.monthlyPlan
+        case .weekly: return L.weeklyPlan
+        case .lifetime: return L.lifetimePlan
         default: return package.storeProduct.localizedTitle
         }
     }
 
     private func packageSubtitle(for package: Package) -> String {
         switch package.packageType {
-        case .annual: return L.isEn ? "For people who make this a ritual" : "ここを日常にしたい方へ"
-        case .monthly: return L.isEn ? "Try with flexibility" : "気軽に試したい方へ"
-        case .weekly: return L.isEn ? "Short-term trial" : "短期で試したい方へ"
-        case .lifetime: return L.isEn ? "One-time unlock" : "一度の購入でずっと"
+        case .annual: return L.yearlyPlanSubtitle
+        case .monthly: return L.monthlyPlanSubtitle
+        case .weekly: return L.weeklyPlanSubtitle
+        case .lifetime: return L.lifetimePlanSubtitle
         default: return package.storeProduct.localizedDescription
         }
     }
 
     private func priceText(for package: Package) -> String {
         let unit: String
-        if L.isEn {
-            switch package.packageType {
-            case .annual: unit = "/yr"
-            case .monthly: unit = "/mo"
-            case .weekly: unit = "/wk"
-            default: unit = ""
-            }
-        } else {
+        if L.lang == .ja {
             switch package.packageType {
             case .annual: unit = "/年"
             case .monthly: unit = "/月"
             case .weekly: unit = "/週"
             default: unit = ""
             }
+        } else {
+            switch package.packageType {
+            case .annual: unit = "/yr"
+            case .monthly: unit = "/mo"
+            case .weekly: unit = "/wk"
+            default: unit = ""
+            }
         }
         #if targetEnvironment(simulator)
-        if !L.isEn, let simulatedJPY = simulatorJapanesePriceText(for: package) {
+        if L.lang == .ja, let simulatedJPY = simulatorJapanesePriceText(for: package) {
             return simulatedJPY + unit
         }
         #endif
@@ -17162,12 +18405,17 @@ import RevenueCatUI
 struct BubbleSNSApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) var delegate
     @StateObject private var premiumStatus = PremiumStatus()
+    @AppStorage(DefaultsKey.appLanguage) private var appLanguage: String = AppLanguage.defaultLanguage.rawValue
     init() {
             Purchases.configure(withAPIKey: "appl_VTjvzwwnTQKjPunhuJKMLpxzCge")
         }
     var body: some Scene {
         WindowGroup {
             BubbleSNSView()
+                .environment(
+                    \.locale,
+                    Locale(identifier: (AppLanguage.fromStored(appLanguage) ?? AppLanguage.defaultLanguage).localeIdentifier)
+                )
                 .onAppear {
                     AppAudioBootstrap.apply()
                     ensureAnonymousSignIn()
@@ -17185,16 +18433,15 @@ struct BubbleSNSApp: App {
                        let comps = URLComponents(url: url, resolvingAgainstBaseURL: false),
                        let typeValue = comps.queryItems?.first(where: { $0.name == "type" })?.value {
                         let map: [String: String] = [
-                            "sunset": "海岸",
-                            "forest": "森",
-                            "stars": "大空",
-                            "desert": "砂漠",
-                            "city": "町",
-                            "seafloor": "海底",
-                            "sakura": "桜",
-                            "snowycity": "雪の町",
-                            "beach": "浜辺",
-                            "urban": "都会"
+                            "sunset": "水平線",
+                            "forest": "木漏れ日",
+                            "stars": "風車と丘",
+                            "desert": "一本道",
+                            "city": "鳥居",
+                            "sakura": "桜と水鏡",
+                            "snowycity": "雪と街灯",
+                            "beach": "カフェ",
+                            "urban": "ベランダ"
                         ]
                         let raw = map[typeValue.lowercased()] ?? typeValue
                         NotificationCenter.default.post(name: .widgetSetBackground, object: nil, userInfo: ["raw": raw])

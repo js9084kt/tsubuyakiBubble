@@ -1,0 +1,87 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner() {
+      return isSignedIn() && resource.data.userId == request.auth.uid;
+    }
+
+    function keepUserId() {
+      return request.resource.data.userId == resource.data.userId;
+    }
+
+    function dataKeysAre(allowed) {
+      return request.resource.data.keys().hasOnly(allowed);
+    }
+
+    function diffChangedOnly(keys) {
+      return request.resource.data.diff(resource.data).changedKeys().hasOnly(keys);
+    }
+
+    function bubbleAllKeys() {
+      return ['userId', 'message', 'x', 'y', 'size', 'timestamp', 'tags', 'isPrivate'];
+    }
+
+    function ownerUpdatableKeys() {
+      return ['message', 'x', 'y', 'size', 'timestamp', 'tags', 'isPrivate'];
+    }
+
+    function validTags() {
+      return
+        (!('tags' in request.resource.data) || (
+          request.resource.data.tags is list &&
+          request.resource.data.tags.size() <= 8
+        ));
+    }
+
+    function validIsPrivate() {
+      return !('isPrivate' in request.resource.data)
+        || request.resource.data.isPrivate is bool;
+    }
+
+    function validBubbleTypes() {
+      return
+        (request.resource.data.userId is string) &&
+        (request.resource.data.message is string) &&
+        (request.resource.data.x is number) &&
+        (request.resource.data.y is number) &&
+        (request.resource.data.size is number) &&
+        (request.resource.data.timestamp is timestamp) &&
+        validTags() &&
+        validIsPrivate();
+    }
+
+    match /bubbles/{id} {
+      allow get, list: if true;
+
+      allow create: if isSignedIn()
+                 && dataKeysAre(bubbleAllKeys())
+                 && validBubbleTypes()
+                 && request.resource.data.userId == request.auth.uid;
+
+      allow update: if isOwner()
+                 && dataKeysAre(bubbleAllKeys())
+                 && validBubbleTypes()
+                 && keepUserId()
+                 && diffChangedOnly(ownerUpdatableKeys());
+
+      allow delete: if isOwner();
+    }
+
+    match /users/{uid}/private_tag_meta/{docId} {
+      allow get, list, create, update, delete: if isSignedIn() && request.auth.uid == uid;
+    }
+
+    match /users/{uid}/private_tag_links/{docId} {
+      allow get, list, create, update, delete: if isSignedIn() && request.auth.uid == uid;
+    }
+
+    match /users/{uid}/liked_bubbles/{docId} {
+      allow get, list, create, delete: if isSignedIn() && request.auth.uid == uid;
+    }
+  }
+}
