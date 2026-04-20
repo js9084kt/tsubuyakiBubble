@@ -935,6 +935,9 @@ private enum DefaultsKey {
     static let lastRandomDate = "user_lastRandomDate"
     static let bubblePeekEnabled = "user_bubblePeekEnabled"
     static let lastPostCardShownAt = "user_lastPostCardShownAt"
+    static let reviewForegroundCount = "review_foregroundCount"
+    static let reviewLastForegroundDate = "review_lastForegroundDate"
+    static let reviewCompleted = "review_reviewCompleted"
 }
 
 // MARK: - 言語設定
@@ -1176,6 +1179,13 @@ enum L {
     static var subscribe: String { t(ja: "登録する", en: "Subscribe", [.zhHans: "订阅", .zhHant: "訂閱", .ko: "구독하기", .es: "Suscribirse", .fr: "S'abonner", .de: "Abonnieren", .ptBR: "Assinar", .it: "Abbonati", .th: "สมัครสมาชิก", .id: "Berlangganan", .vi: "Dang ky"]) }
     static var premiumBgNote: String { t(ja: "こちらの背景に変更するには、プレミアムプランへの登録が必要です。", en: "A premium plan is required to use this background.", [.zhHans: "使用这个背景需要订阅高级方案。", .zhHant: "使用這個背景需要訂閱高級方案。", .ko: "이 배경을 사용하려면 프리미엄 플랜이 필요합니다.", .es: "Se requiere un plan premium para usar este fondo.", .fr: "Un forfait premium est requis pour utiliser ce fond.", .de: "Fuer diesen Hintergrund ist ein Premium-Plan erforderlich.", .ptBR: "E necessario um plano premium para usar este fundo.", .it: "Per usare questo sfondo e necessario un piano premium.", .th: "ต้องใช้แพลนพรีเมียมเพื่อใช้ฉากหลังนี้", .id: "Paket premium diperlukan untuk menggunakan latar ini.", .vi: "Can goi premium de su dung nen nay."]) }
     static var editPremiumNote: String { t(ja: "編集機能を使うにはプレミアムプランに登録してください。", en: "Subscribe to a premium plan to use the edit feature.", [.zhHans: "使用编辑功能需要订阅高级方案。", .zhHant: "使用編輯功能需要訂閱高級方案。", .ko: "편집 기능을 사용하려면 프리미엄 플랜이 필요합니다.", .es: "Suscribete al plan premium para usar la funcion de edicion.", .fr: "Abonnez-vous au forfait premium pour utiliser la modification.", .de: "Abonniere den Premium-Plan, um die Bearbeitungsfunktion zu nutzen.", .ptBR: "Assine o plano premium para usar o recurso de edicao.", .it: "Abbonati al piano premium per usare la funzione di modifica.", .th: "สมัครแพลนพรีเมียมเพื่อใช้ฟีเจอร์แก้ไข", .id: "Berlangganan paket premium untuk menggunakan fitur edit.", .vi: "Dang ky goi premium de dung tinh nang chinh sua."]) }
+
+    // ── レビュー促進 ──
+    static var reviewPromptTitle: String { t(ja: "アプリをご利用いただきありがとうございます", en: "Thank you for using this app", [.zhHans: "感谢您使用本应用", .zhHant: "感謝您使用本應用", .ko: "앱을 이용해 주셔서 감사합니다", .es: "Gracias por usar esta app", .fr: "Merci d'utiliser cette app", .de: "Danke, dass du diese App nutzt", .ptBR: "Obrigado por usar este app", .it: "Grazie per usare questa app", .th: "ขอบคุณที่ใช้แอปนี้", .id: "Terima kasih telah menggunakan aplikasi ini", .vi: "Cam on ban da su dung ung dung nay"]) }
+    static var reviewPromptMessage: String { t(ja: "よろしければレビューをお願いします", en: "Would you mind leaving a review?", [.zhHans: "如果方便的话，请给我们一个评价", .zhHant: "如果方便的話，請給我們一個評價", .ko: "괜찮으시다면 리뷰를 남겨주세요", .es: "Si no es molestia, dejanos una resena", .fr: "Si cela ne vous derange pas, laissez-nous un avis", .de: "Wuerdest du uns eine Bewertung hinterlassen?", .ptBR: "Se possivel, deixe uma avaliacao", .it: "Se ti va, lasciaci una recensione", .th: "ถ้าสะดวก รบกวนรีวิวให้เราหน่อยนะ", .id: "Jika berkenan, beri kami ulasan", .vi: "Neu ban khong phien, hay de lai danh gia nhe"]) }
+    static var reviewPromptAction: String { t(ja: "レビューする", en: "Write a review", [.zhHans: "去评价", .zhHant: "去評價", .ko: "리뷰 쓰기", .es: "Escribir resena", .fr: "Ecrire un avis", .de: "Bewertung schreiben", .ptBR: "Escrever avaliacao", .it: "Scrivi recensione", .th: "เขียนรีวิว", .id: "Tulis ulasan", .vi: "Viet danh gia"]) }
+    static var reviewPromptLater: String { t(ja: "あとで", en: "Later", [.zhHans: "以后再说", .zhHant: "以後再說", .ko: "나중에", .es: "Mas tarde", .fr: "Plus tard", .de: "Spaeter", .ptBR: "Depois", .it: "Dopo", .th: "ทีหลัง", .id: "Nanti", .vi: "De sau"]) }
+    static var reviewPromptNever: String { t(ja: "もう聞かない", en: "Don't ask again", [.zhHans: "不再询问", .zhHant: "不再詢問", .ko: "다시 묻지 않기", .es: "No preguntar mas", .fr: "Ne plus demander", .de: "Nicht mehr fragen", .ptBR: "Nao perguntar mais", .it: "Non chiedere piu", .th: "ไม่ต้องถามอีก", .id: "Jangan tanya lagi", .vi: "Dung hoi lai"]) }
 
     // ── アラート / 確認 ──
     static var confirm: String { t(ja: "確認", en: "Confirm", [.zhHans: "确认", .zhHant: "確認", .ko: "확인", .es: "Confirmar", .fr: "Confirmer", .de: "Bestaetigen", .ptBR: "Confirmar", .it: "Conferma", .th: "ยืนยัน", .id: "Konfirmasi", .vi: "Xac nhan"]) }
@@ -1879,9 +1889,18 @@ final class TagStore: ObservableObject {
 
     @Published private(set) var library: [String] = []
     @Published private(set) var bubbleTagsByDocId: [String: [String]] = [:]
+    // 各タグの「最終イベント時刻」。追加/再追加/削除のいずれでも更新される。
+    @Published private(set) var tagTimestamps: [String: Date] = [:]
+    // 削除済みタグのトゥームストーン。tagTimestamps[tag] の時刻が削除時刻を指す。
+    @Published private(set) var deletedTags: Set<String> = []
+    // 投稿画面でのみ非表示にするタグ。記憶画面側のライブラリには残る（端末ローカル）。
+    @Published private(set) var hiddenInPostInput: Set<String> = []
 
     private let libraryKey = "private_custom_tag_library_v1"
     private let mappingKey = "private_custom_tag_mapping_v1"
+    private let timestampsKey = "private_custom_tag_timestamps_v1"
+    private let deletedKey = "private_custom_tag_deleted_v1"
+    private let hiddenInPostInputKey = "private_custom_tag_hidden_post_input_v1"
     private var authReadyObserver: NSObjectProtocol?
 
     private init() {
@@ -1906,19 +1925,85 @@ final class TagStore: ObservableObject {
     @discardableResult
     func addToLibrary(_ raw: String) -> String? {
         guard let normalized = normalize(raw) else { return nil }
+        let now = Date()
         if !library.contains(normalized) {
             library.append(normalized)
-            persist()
-            syncLibraryToCloudIfPossible()
         }
+        deletedTags.remove(normalized)
+        // 同名タグを再度追加したときは投稿画面にも復活させる
+        hiddenInPostInput.remove(normalized)
+        tagTimestamps[normalized] = now
+        persist()
+        syncLibraryToCloudIfPossible()
         return normalized
     }
 
+    /// 投稿画面だけで当該タグを非表示にする。ライブラリ本体や他画面には影響しない。
+    func hideFromPostInput(_ tag: String) {
+        guard let normalized = normalize(tag) else { return }
+        if hiddenInPostInput.insert(normalized).inserted {
+            persist()
+        }
+    }
+
+    /// 投稿画面での非表示を解除する（必要になった場合の手動復帰用）。
+    func unhideFromPostInput(_ tag: String) {
+        guard let normalized = normalize(tag) else { return }
+        if hiddenInPostInput.remove(normalized) != nil {
+            persist()
+        }
+    }
+
     func removeFromLibrary(_ tag: String) {
-        library.removeAll { $0 == tag }
-        // バブルに紐づいたタグはそのまま残す（記憶画面のタグを保持）
+        let now = Date()
+        // ライブラリ本体からは除去しない。
+        // 記憶画面のタグ削除 = 「投稿からタグを外す＋メモリ表示から隠す」のみを意味し、
+        // 投稿画面のタグ候補 (library) はユーザーが明示的に hideFromPostInput するまで保持する。
+        deletedTags.insert(tag)
+        tagTimestamps[tag] = now
+        // 投稿のプライベートタグマッピングからも除去する
+        var affectedDocIds: [String] = []
+        for (docId, tags) in bubbleTagsByDocId where tags.contains(tag) {
+            let filtered = tags.filter { $0 != tag }
+            if filtered.isEmpty {
+                bubbleTagsByDocId.removeValue(forKey: docId)
+            } else {
+                bubbleTagsByDocId[docId] = filtered
+            }
+            affectedDocIds.append(docId)
+        }
         persist()
         syncLibraryToCloudIfPossible()
+        for docId in affectedDocIds {
+            syncTagsToCloudIfPossible(docId: docId)
+        }
+        // 投稿本体 (bubbles.tags) からもクラウド・ローカル双方で除去する
+        stripTagFromUserBubbles(tag)
+        NotificationCenter.default.post(
+            name: .bubbleTagRemoved,
+            object: nil,
+            userInfo: ["tag": tag]
+        )
+    }
+
+    private func stripTagFromUserBubbles(_ tag: String) {
+        let userId = UserManager.shared.userId
+        guard !userId.isEmpty else { return }
+        let db = Firestore.firestore()
+        db.collection("bubbles")
+            .whereField("userId", isEqualTo: userId)
+            .whereField("tags", arrayContains: tag)
+            .getDocuments { snap, _ in
+                guard let docs = snap?.documents, !docs.isEmpty else { return }
+                let batch = db.batch()
+                for doc in docs {
+                    batch.updateData(
+                        ["tags": FieldValue.arrayRemove([tag])],
+                        forDocument: doc.reference
+                    )
+                }
+                batch.commit { _ in }
+            }
     }
 
     func moveTag(_ tag: String, before target: String) {
@@ -1937,12 +2022,17 @@ final class TagStore: ObservableObject {
 
     func setTags(_ tags: [String], for docId: String) {
         let cleaned = dedupe(tags.compactMap(normalize))
+        let now = Date()
         if cleaned.isEmpty {
             bubbleTagsByDocId.removeValue(forKey: docId)
         } else {
             bubbleTagsByDocId[docId] = cleaned
-            for tag in cleaned where !library.contains(tag) {
-                library.append(tag)
+            for tag in cleaned {
+                if !library.contains(tag) {
+                    library.append(tag)
+                }
+                deletedTags.remove(tag)
+                tagTimestamps[tag] = now
             }
         }
         persist()
@@ -1969,12 +2059,25 @@ final class TagStore: ObservableObject {
         if let mapping = defaults.dictionary(forKey: mappingKey) as? [String: [String]] {
             self.bubbleTagsByDocId = mapping
         }
+        if let raw = defaults.dictionary(forKey: timestampsKey) as? [String: Double] {
+            self.tagTimestamps = raw.mapValues { Date(timeIntervalSince1970: $0) }
+        }
+        if let deleted = defaults.array(forKey: deletedKey) as? [String] {
+            self.deletedTags = Set(deleted)
+        }
+        if let hidden = defaults.array(forKey: hiddenInPostInputKey) as? [String] {
+            self.hiddenInPostInput = Set(hidden)
+        }
     }
 
     private func persist() {
         let defaults = UserDefaults.standard
         defaults.set(library, forKey: libraryKey)
         defaults.set(bubbleTagsByDocId, forKey: mappingKey)
+        let tsDict = tagTimestamps.mapValues { $0.timeIntervalSince1970 }
+        defaults.set(tsDict, forKey: timestampsKey)
+        defaults.set(Array(deletedTags), forKey: deletedKey)
+        defaults.set(Array(hiddenInPostInput), forKey: hiddenInPostInputKey)
     }
 
     private func currentUID() -> String? {
@@ -1986,43 +2089,168 @@ final class TagStore: ObservableObject {
         guard let uid = currentUID() else { return }
         let db = Firestore.firestore()
         let libraryRef = db.collection("users").document(uid).collection("private_tag_meta").document("library")
+        // ローカル状態のスナップショットをキャプチャしてバックグラウンドコールバック内の競合を避ける
+        let localLibrarySnapshot = self.library
+        let localTimestampsSnapshot = self.tagTimestamps
+        let localDeletedSnapshot = self.deletedTags
         libraryRef.getDocument { [weak self] snap, _ in
             guard let self else { return }
-            let remoteLibrary = (snap?.data()?["tags"] as? [String]) ?? []
-            let mergedLibrary = self.dedupe(self.library + remoteLibrary)
-            if mergedLibrary != self.library {
-                DispatchQueue.main.async {
-                    self.library = mergedLibrary
-                    self.persist()
+            let data = snap?.data() ?? [:]
+            let remoteLibrary = (data["tags"] as? [String]) ?? []
+            let remoteTimestamps = Self.decodeTimestamps(data["timestamps"])
+            let remoteDeleted = Set((data["deleted"] as? [String]) ?? [])
+
+            let allTags = Set(localLibrarySnapshot)
+                .union(remoteLibrary)
+                .union(localDeletedSnapshot)
+                .union(remoteDeleted)
+                .union(localTimestampsSnapshot.keys)
+                .union(remoteTimestamps.keys)
+
+            var mergedTimestamps: [String: Date] = [:]
+            var mergedDeleted = Set<String>()
+
+            for tag in allTags {
+                let localTs = localTimestampsSnapshot[tag]
+                let remoteTs = remoteTimestamps[tag]
+                let winningIsLocal: Bool
+                switch (localTs, remoteTs) {
+                case let (l?, r?):
+                    winningIsLocal = l >= r
+                    mergedTimestamps[tag] = max(l, r)
+                case (let l?, nil):
+                    winningIsLocal = true
+                    mergedTimestamps[tag] = l
+                case (nil, let r?):
+                    winningIsLocal = false
+                    mergedTimestamps[tag] = r
+                case (nil, nil):
+                    winningIsLocal = true
+                }
+
+                let localSaysDeleted = localDeletedSnapshot.contains(tag)
+                let remoteSaysDeleted = remoteDeleted.contains(tag)
+                let isDeleted: Bool
+                if localTs == nil && remoteTs == nil {
+                    // タイムスタンプが存在しない旧データは「片側でも削除済みなら削除」として扱う
+                    isDeleted = localSaysDeleted || remoteSaysDeleted
+                } else if winningIsLocal {
+                    isDeleted = localSaysDeleted
+                } else {
+                    isDeleted = remoteSaysDeleted
+                }
+
+                if isDeleted {
+                    mergedDeleted.insert(tag)
                 }
             }
-            self.syncLibraryToCloudIfPossible()
-        }
 
+            // ライブラリはトゥームストーンに関係なくユニオンで保持する。
+            // （記憶画面での削除は「投稿から剥がす」意味であり、投稿画面候補からは消さない）
+            var mergedLibrary: [String] = []
+            var seen = Set<String>()
+            for tag in localLibrarySnapshot where seen.insert(tag).inserted {
+                mergedLibrary.append(tag)
+            }
+            for tag in remoteLibrary where seen.insert(tag).inserted {
+                mergedLibrary.append(tag)
+            }
+
+            DispatchQueue.main.async {
+                self.library = mergedLibrary
+                self.deletedTags = mergedDeleted
+                self.tagTimestamps = mergedTimestamps
+
+                // ライブラリから消えたタグは投稿側からも除去する
+                var affected: [String] = []
+                for (docId, tags) in self.bubbleTagsByDocId {
+                    let filtered = tags.filter { !mergedDeleted.contains($0) }
+                    if filtered.count != tags.count {
+                        if filtered.isEmpty {
+                            self.bubbleTagsByDocId.removeValue(forKey: docId)
+                        } else {
+                            self.bubbleTagsByDocId[docId] = filtered
+                        }
+                        affected.append(docId)
+                    }
+                }
+
+                self.persist()
+                self.syncLibraryToCloudIfPossible()
+                for docId in affected {
+                    self.syncTagsToCloudIfPossible(docId: docId)
+                }
+
+                // ライブラリ側の整合を取った後で投稿リンクを反映する
+                self.reconcileBubbleLinksWithCloud(uid: uid)
+            }
+        }
+    }
+
+    private func reconcileBubbleLinksWithCloud(uid: String) {
+        let deletedSnapshot = self.deletedTags
+        let localMapSnapshot = self.bubbleTagsByDocId
+        let db = Firestore.firestore()
         db.collection("users").document(uid).collection("private_tag_links").getDocuments { [weak self] snap, _ in
             guard let self, let documents = snap?.documents else { return }
-            var mergedMap = self.bubbleTagsByDocId
+            var mergedMap = localMapSnapshot
+            var affected: [String] = []
             for doc in documents {
-                let remoteTags = self.dedupe(((doc.data()["tags"] as? [String]) ?? []).compactMap(self.normalize))
-                if remoteTags.isEmpty { continue }
+                let remoteRaw = (doc.data()["tags"] as? [String]) ?? []
+                let remoteTags = self.dedupe(remoteRaw.compactMap(self.normalize))
+                    .filter { !deletedSnapshot.contains($0) }
                 let localTags = mergedMap[doc.documentID] ?? []
-                mergedMap[doc.documentID] = self.dedupe(localTags + remoteTags)
+                let merged = self.dedupe(localTags + remoteTags)
+                    .filter { !deletedSnapshot.contains($0) }
+                if merged.isEmpty {
+                    let hadLocal = mergedMap.removeValue(forKey: doc.documentID) != nil
+                    if hadLocal || !remoteRaw.isEmpty {
+                        affected.append(doc.documentID)
+                    }
+                } else if mergedMap[doc.documentID] != merged {
+                    mergedMap[doc.documentID] = merged
+                    affected.append(doc.documentID)
+                }
             }
             DispatchQueue.main.async {
                 self.bubbleTagsByDocId = mergedMap
                 self.persist()
-            }
-            for docId in self.bubbleTagsByDocId.keys {
-                self.syncTagsToCloudIfPossible(docId: docId)
+                for docId in affected {
+                    self.syncTagsToCloudIfPossible(docId: docId)
+                }
             }
         }
+    }
+
+    private static func decodeTimestamps(_ raw: Any?) -> [String: Date] {
+        guard let map = raw as? [String: Any] else { return [:] }
+        var result: [String: Date] = [:]
+        for (k, v) in map {
+            if let ts = v as? Timestamp {
+                result[k] = ts.dateValue()
+            } else if let d = v as? Date {
+                result[k] = d
+            } else if let n = v as? TimeInterval {
+                result[k] = Date(timeIntervalSince1970: n)
+            }
+        }
+        return result
     }
 
     private func syncLibraryToCloudIfPossible() {
         guard let uid = currentUID() else { return }
         let db = Firestore.firestore()
         let ref = db.collection("users").document(uid).collection("private_tag_meta").document("library")
-        ref.setData(["tags": library], merge: true)
+        var tsMap: [String: Timestamp] = [:]
+        for (tag, date) in tagTimestamps {
+            tsMap[tag] = Timestamp(date: date)
+        }
+        // 全フィールドを上書きする（タイムスタンプやトゥームストーンが Firestore 側に残らないように）
+        ref.setData([
+            "tags": library,
+            "timestamps": tsMap,
+            "deleted": Array(deletedTags)
+        ])
     }
 
     private func syncTagsToCloudIfPossible(docId: String) {
@@ -4584,6 +4812,7 @@ struct DiaryOverlayView: View {
     @State private var hasMoreDiaryRows: Bool = false
     @State private var displayLimit: Int = 120
     @State private var selectedTagFilters: Set<String> = []
+    @State private var cachedDiaryTags: [String] = []
 
     private let diaryPageSize: Int = 120
     var hasMoreRemoteRows: Bool = false
@@ -5142,6 +5371,7 @@ struct DiaryOverlayView: View {
                 randomizeMorningFog()
                 randomizeEveningDustSeeds()
                 randomizeNightAuraJitter()
+                refreshDiaryTags()
                 refreshGroupedCache()
                 diarySweepPhase = -1.2
                 withAnimation(.linear(duration: 4.4).repeatForever(autoreverses: false)) {
@@ -5158,7 +5388,7 @@ struct DiaryOverlayView: View {
                 searchDebounceTask?.cancel()
                 searchDebounceTask = nil
             }
-            .onChange(of: bubbles) { _, _ in refreshGroupedCache() }
+            .onChange(of: bubbles) { _, _ in refreshDiaryTags(); refreshGroupedCache() }
             .onChange(of: likedDocIds) { _, _ in refreshGroupedCache() }
             .onChange(of: blockedUserIds) { _, _ in refreshGroupedCache() }
             .onChange(of: filter) { _, _ in
@@ -5186,7 +5416,16 @@ struct DiaryOverlayView: View {
                 resetDiaryPaging()
                 refreshGroupedCache()
             }
+            .onChange(of: tagStore.library) { _, _ in
+                refreshDiaryTags()
+                refreshGroupedCache()
+            }
+            .onChange(of: tagStore.deletedTags) { _, _ in
+                refreshDiaryTags()
+                refreshGroupedCache()
+            }
             .onChange(of: tagStore.bubbleTagsByDocId) { _, _ in
+                refreshDiaryTags()
                 resetDiaryPaging()
                 refreshGroupedCache()
             }
@@ -6396,7 +6635,7 @@ struct DiaryOverlayView: View {
     }
 
     private func diaryTagBarHeight(for availableWidth: CGFloat) -> CGFloat {
-        let tags = availableDiaryTags
+        let tags = cachedDiaryTags
         let rows = diaryTagRows(tags: tags, availableWidth: availableWidth)
         let normalRowCount = min(4, rows.count)
         let hasOverflowRow = rows.count > 4
@@ -6416,7 +6655,7 @@ struct DiaryOverlayView: View {
             let spacing: CGFloat = 8
 
             let allLabel = L.allTags
-            let tags = availableDiaryTags
+            let tags = cachedDiaryTags
 
             let rows = diaryTagRows(
                 tags: tags,
@@ -6543,7 +6782,11 @@ struct DiaryOverlayView: View {
         .padding(10)
         .background(
             RoundedRectangle(cornerRadius: 10)
-                .fill(.ultraThinMaterial)
+                .fill(Color.white.opacity(0.06))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10)
+                        .stroke(Color.white.opacity(0.12), lineWidth: 0.8)
+                )
         )
         .padding(.horizontal, 10)
         .padding(.top, 8)
@@ -6691,8 +6934,13 @@ struct DiaryOverlayView: View {
         return formatter.string(from: date)
     }
 
-    private var availableDiaryTags: [String] {
+    private func refreshDiaryTags() {
+        cachedDiaryTags = computedDiaryTags
+    }
+
+    private var computedDiaryTags: [String] {
         let hiddenIds = HiddenPostsManager.getHiddenIds()
+        let tombstoned = tagStore.deletedTags
         let visible = bubbles
             .filter { bubble in
                 bubble.isMine
@@ -6702,30 +6950,28 @@ struct DiaryOverlayView: View {
                 return !hiddenIds.contains(docId)
             }
 
-        let recentCutoff = Date().addingTimeInterval(-7 * 24 * 60 * 60) // 直近7日
+        var totalCount: [String: Int] = [:]
         var latestDate: [String: Date] = [:]
-        var recentCount: [String: Int] = [:]
         for bubble in visible {
             var tags = bubble.tags
             if let docId = bubble.docId {
                 tags.append(contentsOf: tagStore.tags(for: docId))
             }
+            // 削除済み (トゥームストーン) のタグは絶対に表示しない（同期失敗や他端末起因の取りこぼし防御）
+            tags.removeAll { tombstoned.contains($0) }
             for tag in tags {
+                totalCount[tag, default: 0] += 1
                 if let existing = latestDate[tag] {
                     if bubble.timestamp > existing { latestDate[tag] = bubble.timestamp }
                 } else {
                     latestDate[tag] = bubble.timestamp
                 }
-                if bubble.timestamp >= recentCutoff {
-                    recentCount[tag, default: 0] += 1
-                }
             }
         }
-        // 直近7日間の使用回数が多い順 → 同数なら最終使用日が新しい順
-        let allTags = latestDate.keys
-        return allTags.sorted { a, b in
-            let ca = recentCount[a, default: 0]
-            let cb = recentCount[b, default: 0]
+        // 全期間の使用回数が多い順 → 同数なら最終使用日が新しい順
+        return totalCount.keys.sorted { a, b in
+            let ca = totalCount[a, default: 0]
+            let cb = totalCount[b, default: 0]
             if ca != cb { return ca > cb }
             return (latestDate[a] ?? .distantPast) > (latestDate[b] ?? .distantPast)
         }
@@ -9586,95 +9832,114 @@ private struct PremiumBannerButton: View {
     let action: () -> Void
     private let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
     @State private var shimmerAngle: Double = 0
+    @State private var glowPulse: Bool = false
 
+    // 枠線シマー（光が周回）
     private var shimmerOverlay: some View {
         shape.stroke(
             AngularGradient(
                 gradient: Gradient(stops: [
                     .init(color: .clear,               location: 0.00),
-                    .init(color: .clear,               location: 0.35),
-                    .init(color: .white.opacity(0.85), location: 0.50),
-                    .init(color: .clear,               location: 0.65),
+                    .init(color: .clear,               location: 0.30),
+                    .init(color: .white.opacity(0.50), location: 0.42),
+                    .init(color: Color(red: 0.75, green: 0.85, blue: 1.0).opacity(0.90), location: 0.50),
+                    .init(color: .white.opacity(0.50), location: 0.58),
+                    .init(color: .clear,               location: 0.70),
                     .init(color: .clear,               location: 1.00),
                 ]),
                 center: .center,
                 angle: .degrees(shimmerAngle)
             ),
-            lineWidth: 1.2
+            lineWidth: 1.4
         )
-        .blur(radius: 1.0)
+        .blur(radius: 1.2)
     }
 
     var body: some View {
         Button(action: action) {
-            HStack(alignment: .center, spacing: 16) {
+            HStack(alignment: .center, spacing: 14) {
+                // アイコン — ガラス風の円
                 ZStack {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(.white.opacity(0.08))
-                        .frame(width: 48, height: 48)
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(.white.opacity(0.18), lineWidth: 0.8)
-                        .frame(width: 48, height: 48)
+                    Circle()
+                        .fill(
+                            RadialGradient(
+                                colors: [
+                                    Color.white.opacity(0.12),
+                                    Color.white.opacity(0.03)
+                                ],
+                                center: .topLeading,
+                                startRadius: 0,
+                                endRadius: 28
+                            )
+                        )
+                        .frame(width: 44, height: 44)
+                    Circle()
+                        .stroke(Color.white.opacity(0.18), lineWidth: 0.8)
+                        .frame(width: 44, height: 44)
                     Image(systemName: "wand.and.stars")
-                        .font(.system(size: 20, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.95))
-                        .shadow(color: .white.opacity(0.3), radius: 5)
+                        .font(.system(size: 18, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.92))
+                        .shadow(color: Color(red: 0.7, green: 0.8, blue: 1.0).opacity(glowPulse ? 0.6 : 0.2), radius: glowPulse ? 8 : 4)
                 }
 
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 3) {
                     Text(L.premiumPlan)
-                        .font(.custom(L.prefersLatinTypography ? "AvenirNext-DemiBold" : "ZenKurenaido-Regular", size: L.prefersLatinTypography ? 16 : 17))
-                        .foregroundStyle(.white)
+                        .font(.custom(L.prefersLatinTypography ? "AvenirNext-DemiBold" : "ZenKurenaido-Regular", size: L.prefersLatinTypography ? 15 : 16))
+                        .foregroundStyle(.white.opacity(0.95))
 
                     Text(L.premiumDescription)
                         .font(.custom(L.prefersLatinTypography ? "AvenirNext-Regular" : "ZenKurenaido-Regular", size: L.prefersLatinTypography ? 11 : 12))
-                        .foregroundStyle(.white.opacity(0.68))
+                        .foregroundStyle(.white.opacity(0.55))
                         .lineLimit(1)
                 }
 
-                Spacer(minLength: 10)
+                Spacer(minLength: 8)
 
-                ZStack {
-                    Circle()
-                        .fill(.white.opacity(0.10))
-                        .frame(width: 28, height: 28)
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.84))
-                }
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.5))
             }
-            .padding(.vertical, 16)
-            .padding(.horizontal, 16)
+            .padding(.vertical, 18)
+            .padding(.horizontal, 18)
             .background {
-                PremiumPaywallBackdrop()
-                    .overlay(
-                        shape.fill(
-                            LinearGradient(
-                                colors: [
-                                    Color.black.opacity(0.14),
-                                    Color(red: 0.02, green: 0.03, blue: 0.08).opacity(0.10)
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
+                ZStack {
+                    PremiumPaywallBackdrop()
+
+                    // 上部にほんのりハイライト
+                    LinearGradient(
+                        colors: [
+                            Color.white.opacity(0.06),
+                            Color.clear
+                        ],
+                        startPoint: .top,
+                        endPoint: .center
                     )
-                    .clipShape(shape)
+                }
+                .clipShape(shape)
             }
             .overlay {
-                // ベース枠線
-                shape.strokeBorder(.white.opacity(0.24), lineWidth: 1.0)
+                shape.strokeBorder(
+                    LinearGradient(
+                        colors: [
+                            Color.white.opacity(0.22),
+                            Color.white.opacity(0.08)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 0.8
+                )
             }
-            .overlay {
-                // シマー枠線（枠線に沿って周回）
-                shimmerOverlay
-            }
+            .overlay { shimmerOverlay }
             .clipShape(shape)
         }
         .buttonStyle(.plain)
         .onAppear {
-            withAnimation(.linear(duration: 3.2).repeatForever(autoreverses: false)) {
+            withAnimation(.linear(duration: 4.0).repeatForever(autoreverses: false)) {
                 shimmerAngle = 360
+            }
+            withAnimation(.easeInOut(duration: 2.5).repeatForever(autoreverses: true)) {
+                glowPulse = true
             }
         }
     }
@@ -10702,6 +10967,7 @@ struct PostInputSheet: View {
     @Binding var text: String
     @Binding var selectedTags: Set<String>
     @Binding var isPrivatePost: Bool
+    var recentTagOrder: [String]
     var onSubmit: (String, [String], Bool) -> Void
 
     @FocusState private var isFocused: Bool
@@ -10719,6 +10985,19 @@ struct PostInputSheet: View {
     private let maxChars = 280
     private let maxTagChars = 20
     private var isSE3: Bool { UIScreen.main.nativeBounds.height <= 1334 }
+
+    /// 直近の使用頻度順にソートしたタグ一覧
+    private var sortedTagsForInput: [String] {
+        let librarySet = Set(tagStore.library)
+        let hidden = tagStore.hiddenInPostInput
+        // 頻度順リストにあるライブラリタグを先に
+        var result = recentTagOrder.filter { librarySet.contains($0) }
+        // 頻度順リストにないライブラリタグを末尾に追加
+        let usedSet = Set(result)
+        result.append(contentsOf: tagStore.library.filter { !usedSet.contains($0) })
+        // 投稿画面でだけ非表示にしたタグは除外（記憶画面のライブラリには残ったまま）
+        return result.filter { !hidden.contains($0) }
+    }
     private var safeAreaTop: CGFloat {
         UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
@@ -10791,7 +11070,9 @@ struct PostInputSheet: View {
 
                                             FlowLayout(spacing: 6, maxLines: 3) {
                                                 Button {
-                                                    if !premiumStatus.isPremium && tagStore.library.count >= 3 {
+                                                    // 上限は「投稿画面に表示されているタグ数」で判定。
+                                                    // 投稿画面で非表示にしたタグは枠を消費しない。
+                                                    if !premiumStatus.isPremium && sortedTagsForInput.count >= 3 {
                                                         showTagLimitAlert = true
                                                         return
                                                     }
@@ -10854,7 +11135,7 @@ struct PostInputSheet: View {
                                                     )
                                                 }
 
-                                                ForEach(tagStore.library, id: \.self) { tag in
+                                                ForEach(sortedTagsForInput, id: \.self) { tag in
                                                     let selected = selectedTags.contains(tag)
                                                     Button {
                                                         if selected {
@@ -10880,6 +11161,14 @@ struct PostInputSheet: View {
                                                             .shadow(color: unifiedSelectionShadow(selected), radius: 10, y: 0)
                                                     }
                                                     .buttonStyle(.plain)
+                                                    .contextMenu {
+                                                        Button(role: .destructive) {
+                                                            selectedTags.remove(tag)
+                                                            tagStore.hideFromPostInput(tag)
+                                                        } label: {
+                                                            Label(L.deleteTag, systemImage: "trash")
+                                                        }
+                                                    }
                                                     .onDrag {
                                                         draggedTag = tag
                                                         return NSItemProvider(object: NSString(string: tag))
@@ -11787,6 +12076,12 @@ struct BubbleSNSView: View {
     @StateObject private var interstitialAdManager = InterstitialAdManager.shared
     @AppStorage("postCount") private var postCount: Int = 0
 
+    // レビュー促進
+    @AppStorage(DefaultsKey.reviewForegroundCount) private var reviewForegroundCount: Int = 0
+    @AppStorage(DefaultsKey.reviewLastForegroundDate) private var reviewLastForegroundDate: Double = 0
+    @AppStorage(DefaultsKey.reviewCompleted) private var reviewCompleted: Bool = false
+    @State private var showReviewPrompt = false
+
     // リワード広告
     @StateObject private var rewardedAdManager = RewardedAdManager.shared
     @State private var overlayOpacity: Double = 0.0
@@ -11848,6 +12143,20 @@ struct BubbleSNSView: View {
     @State private var likeAnimating: Bool = false // いいねスケールアニメ用
     @State private var likedPosts: [Bubble] = []
     @StateObject private var tagStore = TagStore.shared
+
+    /// 使用回数順タグ（投稿画面用）— tagStore の全マッピングから集計
+    private var recentFrequencyTagOrder: [String] {
+        var count: [String: Int] = [:]
+        for (_, tags) in tagStore.bubbleTagsByDocId {
+            for tag in tags {
+                count[tag, default: 0] += 1
+            }
+        }
+        return count.keys.sorted { a, b in
+            count[a, default: 0] > count[b, default: 0]
+        }
+    }
+
     @State private var myDiaryCursor: QueryDocumentSnapshot? = nil
     @State private var hasMoreMyDiary: Bool = true
     @State private var isLoadingMyDiaryPage: Bool = false
@@ -12321,13 +12630,13 @@ struct BubbleSNSView: View {
     private func makePosition(size: CGFloat) -> CGPoint {
         let radius = size / 2
         let verticalLimit = viewSize.height * 0.62
-        let yUpper = max(UIConst.topPadding, verticalLimit - radius)
+        let yUpper = max(UIConst.topPadding + radius, verticalLimit - radius)
         let xLower = UIConst.sidePadding + radius
         let xUpper = viewSize.width - UIConst.sidePadding - radius
         let safeXUpper = max(xLower, xUpper)
         let x = CGFloat.random(in: xLower...safeXUpper)
-        let y = CGFloat.random(in: UIConst.topPadding...yUpper)
-        return CGPoint(x: x, y: clampYToTopTwoThirds(y, size: size))
+        let y = CGFloat.random(in: (UIConst.topPadding + radius)...yUpper)
+        return CGPoint(x: x, y: y)
     }
 
     private func overlaps(_ candidate: Bubble, against current: [Bubble]) -> Bool {
@@ -12338,21 +12647,26 @@ struct BubbleSNSView: View {
         }
     }
 
-    /// 既存バブルと絶対に重ならない配置を探す。見つからない場合は nil。
+    /// 既存バブルと重ならない配置を探す。見つからない場合は nil。
     private func placeWithoutOverlap(_ bubble: Bubble, against current: [Bubble]) -> Bubble? {
         if !overlaps(bubble, against: current) { return bubble }
 
-        // まずはスパイラル探索
-        if let nudged = nudgeIfOverlapping(bubble, against: current), !overlaps(nudged, against: current) {
-            return nudged
+        // ランダムな位置を多数試行（元の位置に依存しない）
+        var cand = bubble
+        for _ in 0..<200 {
+            let pos = makePosition(size: cand.size)
+            cand.basePosition = pos
+            cand.position = pos
+            if !overlaps(cand, against: current) {
+                return cand
+            }
         }
 
-        // それでもダメなら、少しずつ縮小しながらランダム再配置
-        let scales: [CGFloat] = [0.95, 0.90, 0.85, 0.80]
+        // サイズを縮小しながら再試行
+        let scales: [CGFloat] = [0.90, 0.80, 0.70]
         for scale in scales {
-            var cand = bubble
-            cand.size = max(bubble.size * scale, 48)
-            for _ in 0..<160 {
+            cand.size = max(bubble.size * scale, 44)
+            for _ in 0..<100 {
                 let pos = makePosition(size: cand.size)
                 cand.basePosition = pos
                 cand.position = pos
@@ -12786,7 +13100,7 @@ struct BubbleSNSView: View {
                 lastPostCardOverlay
 
                 if showInput {
-                    PostInputSheet(show: $showInput, text: $newMessage, selectedTags: $newMessageTags, isPrivatePost: $newMessageIsPrivate) { message, tags, isPrivate in
+                    PostInputSheet(show: $showInput, text: $newMessage, selectedTags: $newMessageTags, isPrivatePost: $newMessageIsPrivate, recentTagOrder: recentFrequencyTagOrder) { message, tags, isPrivate in
                         withAnimation { addBubble(with: message, tags: tags, isPrivate: isPrivate) }
                     }
                     .transition(.opacity)
@@ -12943,6 +13257,7 @@ struct BubbleSNSView: View {
             .onChange(of: scenePhase) { _, newPhase in
                 if newPhase == .active {
                     appLock.appDidBecomeActive()
+                    checkReviewEligibility()
                 }
             }
             .onChange(of: showTermsAgreement) { _, isShowing in
@@ -13270,6 +13585,28 @@ struct BubbleSNSView: View {
                 UserDefaults.standard.removeObject(forKey: myBubbleCacheKey)
                 updateWidgetData()
             }
+            .onReceive(NotificationCenter.default.publisher(for: .bubbleTagRemoved)) { note in
+                guard let tag = note.userInfo?["tag"] as? String else { return }
+                var changed = false
+                for idx in myBubbles.indices where myBubbles[idx].tags.contains(tag) {
+                    myBubbles[idx].tags.removeAll { $0 == tag }
+                    changed = true
+                }
+                for idx in bubbles.indices where bubbles[idx].tags.contains(tag) {
+                    bubbles[idx].tags.removeAll { $0 == tag }
+                    changed = true
+                }
+                if let p = persistentMyBubble, p.tags.contains(tag) {
+                    var updated = p
+                    updated.tags.removeAll { $0 == tag }
+                    persistentMyBubble = updated
+                    changed = true
+                }
+                if changed {
+                    persistMyBubblesCache()
+                    updateWidgetData()
+                }
+            }
             .onReceive(NotificationCenter.default.publisher(for: .widgetSetBackground)) { note in
                 guard let raw = note.userInfo?["raw"] as? String,
                       let newBg = BackgroundType.migrated(from: raw) else { return }
@@ -13348,8 +13685,38 @@ struct BubbleSNSView: View {
         } message: {
             Text(L.blockConfirmMessage)
         }
+        .alert(L.reviewPromptTitle, isPresented: $showReviewPrompt) {
+            Button(L.reviewPromptAction) {
+                requestReviewOrOpenStore(appId: "0000000000")
+                reviewCompleted = true
+            }
+            Button(L.reviewPromptLater, role: .cancel) { }
+            Button(L.reviewPromptNever, role: .destructive) {
+                reviewCompleted = true
+            }
+        } message: {
+            Text(L.reviewPromptMessage)
+        }
         .ignoresSafeArea()
     }
+    // レビュー促進: 30分以上間隔のフォアグラウンド5回で表示
+    private func checkReviewEligibility() {
+        guard !reviewCompleted else { return }
+        let now = Date().timeIntervalSince1970
+        let elapsed = now - reviewLastForegroundDate
+        // 初回 or 30分以上経過
+        if reviewLastForegroundDate == 0 || elapsed >= 1800 {
+            reviewForegroundCount += 1
+            reviewLastForegroundDate = now
+        }
+        if reviewForegroundCount >= 5 {
+            reviewForegroundCount = 0
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                showReviewPrompt = true
+            }
+        }
+    }
+
     // ベース名（テーマ固定）を返す
     private func baseBackgroundName(for type: BackgroundType) -> String {
         switch type {
@@ -15240,8 +15607,14 @@ struct BubbleSNSView: View {
                 if myRecentMessages.count > 3 { myRecentMessages = Array(myRecentMessages.prefix(3)) }
                 myMessageRotationIndex = 0
 
-                // ★ タイムライン上の自分バブルを更新（bubbles 配列内で管理）
-                self.addMyBubbleToArray()
+                // ★ タイムライン上の自分バブルを再配置（投稿後に位置も変える）
+                if let idx = self.bubbles.firstIndex(where: \.isMine) {
+                    let relocated = self.relocateMyBubble(self.bubbles[idx], message: message, docId: docId, timestamp: Date())
+                    self.bubbles[idx] = relocated
+                    self.persistentMyBubble = relocated
+                } else {
+                    self.addMyBubbleToArray(message: message, docId: docId, timestamp: Date())
+                }
                 // ★ 反映順を統一: 画面内バブル更新後にウィジェットへ同期
                 self.updateWidgetData()
 
@@ -15421,72 +15794,74 @@ struct BubbleSNSView: View {
     /// 自分バブルを「他バブルと重ならず、かつ見た目が必ず変わる」ように再配置
     private func relocateMyBubble(_ bubble: Bubble, message: String, docId: String?, timestamp: Date) -> Bubble {
         let others = bubbles.filter { $0.id != bubble.id }
-        let minMove = max(44, bubble.size * 0.75)
-        let minSizeDiff: CGFloat = 8
 
-        func differentSize(from old: CGFloat) -> CGFloat {
-            for _ in 0..<20 {
-                let s = CGFloat.random(in: effectiveBubbleSizeRange)
-                if abs(s - old) >= minSizeDiff { return s }
-            }
-            let range = effectiveBubbleSizeRange
-            let expanded = min(range.upperBound, old + minSizeDiff)
-            if abs(expanded - old) >= 1 { return expanded }
-            return max(range.lowerBound, old - minSizeDiff)
-        }
-
-        // まずは「位置・サイズの両方が変わる」候補を厳しめに探索
-        for _ in 0..<140 {
-            let size = differentSize(from: bubble.size)
+        // 複数回試行して重ならない位置を探す
+        for _ in 0..<30 {
+            let size = CGFloat.random(in: effectiveBubbleSizeRange)
             let pos = makePosition(size: size)
-            if hypot(pos.x - bubble.basePosition.x, pos.y - bubble.basePosition.y) < minMove { continue }
-
             var candidate = createBubble(position: pos, size: size, message: message, isMine: true)
             candidate.docId = docId
             candidate.timestamp = timestamp
             candidate.tailLeft = Bool.random()
-            guard let placed = placeWithoutOverlap(candidate, against: others) else { continue }
-
-            let moved = hypot(placed.basePosition.x - bubble.basePosition.x,
-                              placed.basePosition.y - bubble.basePosition.y)
-            let sizeDiff = abs(placed.size - bubble.size)
-            if moved >= minMove && sizeDiff >= minSizeDiff {
+            candidate.bubbleColorType = BubbleColor.randomFrom(selectedBubbleColors)
+            if let placed = placeWithoutOverlap(candidate, against: others) {
                 return placed
             }
         }
 
-        // 最低保証: 重なり判定が厳しくても見た目は必ず変える（重なりチェック付き）
-        var fallback = bubble
-        fallback.message = message
+        // フォールバック: 最後の候補をそのまま返す
+        let size = CGFloat.random(in: effectiveBubbleSizeRange)
+        let pos = makePosition(size: size)
+        var fallback = createBubble(position: pos, size: size, message: message, isMine: true)
         fallback.docId = docId
         fallback.timestamp = timestamp
-        fallback.isMine = true
-        fallback.size = differentSize(from: bubble.size)
+        fallback.tailLeft = Bool.random()
         fallback.bubbleColorType = BubbleColor.randomFrom(selectedBubbleColors)
-        fallback.tailLeft.toggle()
-        let pos = makePosition(size: fallback.size)
-        fallback.basePosition = pos
-        fallback.position = pos
-        if let placed = placeWithoutOverlap(fallback, against: others) {
-            return placed
-        }
-        return fallback
+        return placeWithoutOverlap(fallback, against: others) ?? fallback
     }
 
-    /// ★ 他人バブルをマージし、自分バブルとの重なりを解消
+    /// ★ 他人バブルをマージし、全バブルをランダム配置
     private func mergeOtherBubbles(_ fetched: [Bubble]) {
         // 自分バブルを保持
         let myBub = bubbles.filter(\.isMine)
         if let mine = myBub.first { persistentMyBubble = mine }
 
-        // 自分バブルを基準に、他人バブルの重なりをチェック→必要なら nudge
-        var merged = myBub
-        if merged.isEmpty, let fallbackMine = persistentMyBubble {
-            merged.append(fallbackMine)
+        // 全バブル（自分＋他人）をランダムな位置に1つずつ配置
+        var merged: [Bubble] = []
+
+        // まず自分バブルを配置
+        for mine in myBub {
+            var b = mine
+            let size = CGFloat.random(in: effectiveBubbleSizeRange)
+            let pos = makePosition(size: size)
+            b.size = size
+            b.basePosition = pos
+            b.position = pos
+            if let placed = placeWithoutOverlap(b, against: merged) {
+                merged.append(placed)
+            } else {
+                merged.append(b)
+            }
         }
-        for b in fetched {
-            guard let placed = placeWithoutOverlap(b, against: merged) else { continue }
-            merged.append(placed)
+        if merged.isEmpty, let fallbackMine = persistentMyBubble {
+            var b = fallbackMine
+            let pos = makePosition(size: b.size)
+            b.basePosition = pos
+            b.position = pos
+            merged.append(placeWithoutOverlap(b, against: merged) ?? b)
+        }
+
+        // 他人バブルもランダムな位置に配置（Firestoreの位置を使わない）
+        for original in fetched {
+            var b = original
+            let size = CGFloat.random(in: effectiveBubbleSizeRange)
+            let pos = makePosition(size: size)
+            b.size = size
+            b.basePosition = pos
+            b.position = pos
+            if let placed = placeWithoutOverlap(b, against: merged) {
+                merged.append(placed)
+            }
         }
 
         bubbles = merged
@@ -15790,6 +16165,7 @@ private extension BubbleSNSView.DayPhase {
 extension Notification.Name {
     static let diaryPurged = Notification.Name("diaryPurged")
     static let widgetSetBackground = Notification.Name("widgetSetBackground")
+    static let bubbleTagRemoved = Notification.Name("bubbleTagRemoved")
 }
 
 // MARK: - Utils
