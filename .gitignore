@@ -1,0 +1,58 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+Icon?
+._*
+
+# Xcode - User-specific
+*.xcuserstate
+xcuserdata/
+*.xcuserdatad/
+project.xcworkspace/xcuserdata/
+
+# Xcode - Build
+build/
+DerivedData/
+*.moved-aside
+*.xcscmblueprint
+*.xccheckout
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# Swift Package Manager
+.build/
+.swiftpm/
+Packages/
+Package.pins
+Package.resolved
+*.xcodeproj/xcshareddata/swiftpm/
+
+# CocoaPods (念のため)
+Pods/
+
+# Carthage
+Carthage/Build/
+Carthage/Checkouts/
+
+# fastlane
+fastlane/report.xml
+fastlane/Preview.html
+fastlane/screenshots/**/*.png
+fastlane/test_output
+
+# プロジェクト固有
+.wrangler/
+.git_backup_*/
+*.log
+
+# エディタ
+.vscode/
+.idea/
+*.swp
+*~
+
+# Claude Code のローカル設定（共有しない方が良いもの）
+.claude/settings.local.json
