@@ -14810,18 +14810,20 @@ struct BubbleSNSView: View {
     }
 
     private func prioritizedDocsByPreferredLanguage(_ docs: [QueryDocumentSnapshot]) -> [QueryDocumentSnapshot] {
-        // 「新着を最優先、以降は単純に新しい順から古い方へ進む」方針。
-        // 4 象限で並べるが、各象限内は Firestore の timestamp 降順をそのまま維持する。
-        //   1. 未読 × 優先言語 × timestamp 降順
+        // 4 象限の順序:
+        //   1. 未読 × 優先言語 × timestamp 降順（新着優先）
         //   2. 未読 × 非優先言語 × timestamp 降順
-        //   3. 既読 × 優先言語 × timestamp 降順
-        //   4. 既読 × 非優先言語 × timestamp 降順
+        //   3. 既読 × 優先言語 × LRU 昇順（しばらく見てないもの優先）
+        //   4. 既読 × 非優先言語 × LRU 昇順
         //
-        // 未読と既読を分けているのは、同じセッション内で popした直後の
-        // バブルが再び即座に戻ってくるのを抑えるため。全件既読になったら
-        // timestamp 降順で同じ順序のループに入るが、そのタイミングで
-        // 他ユーザーの新着が来れば Listener 経由で割り込み表示される。
+        // 未読は「新→古」の一方向ウォーク。
+        // 全件既読になった後は既読象限が使われ、LRU 順（久しぶりに見るもの先）で
+        // 並ぶため、バブル全体を順繰りに巡回できる（同じ top N がループする
+        // 現象を防ぐ）。
+        // 途中で他ユーザーが新規投稿すれば Listener が tryAppendIncomingBubble で
+        // 即座に画面へ割り込み表示する。
         let seen = SeenBubblesManager.seenSet()
+        let seenRank = SeenBubblesManager.seenRank()
 
         var unseenPreferred: [QueryDocumentSnapshot] = []
         var unseenOther: [QueryDocumentSnapshot] = []
@@ -14838,6 +14840,11 @@ struct BubbleSNSView: View {
             case (true, false):  seenOther.append(doc)
             }
         }
+
+        // 既読象限だけ LRU 昇順に並べ替え（= rank 小 = 古くに見たものが先）。
+        // これにより全件既読の巡回フェーズでも同じ top N に偏らず、45 件全体を順に回せる。
+        seenPreferred.sort { (seenRank[$0.documentID] ?? .max) < (seenRank[$1.documentID] ?? .max) }
+        seenOther.sort     { (seenRank[$0.documentID] ?? .max) < (seenRank[$1.documentID] ?? .max) }
 
         return unseenPreferred + unseenOther + seenPreferred + seenOther
     }
