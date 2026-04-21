@@ -14774,25 +14774,12 @@ struct BubbleSNSView: View {
     }
 
     // ==== Firestore ====
-    private var cutoffDate: Date {
-        Calendar.current.date(byAdding: .day, value: -3, to: Date())!
-    }
-
+    /// 他人の公開バブルを最新 100 件取得するクエリ。Snapshot Listener の対象でもある。
+    /// 時間フィルタは廃止（100 件の枠に新しい順で自然に新しいバブルが入る）。
     private func recentOtherPostsQuery() -> Query {
         let db = Firestore.firestore()
         return db.collection("bubbles")
             .whereField("isPrivate", isEqualTo: false)
-            .whereField("timestamp", isGreaterThan: Timestamp(date: cutoffDate))
-            .order(by: "timestamp", descending: true)
-            .limit(to: 100)
-    }
-
-    // バックフィル用：3日より「前」の投稿
-    private func olderOtherPostsQuery() -> Query {
-        let db = Firestore.firestore()
-        return db.collection("bubbles")
-            .whereField("isPrivate", isEqualTo: false)
-            .whereField("timestamp", isLessThan: Timestamp(date: cutoffDate))
             .order(by: "timestamp", descending: true)
             .limit(to: 100)
     }
@@ -15075,30 +15062,8 @@ struct BubbleSNSView: View {
             }
         }
 
-        // recent プールで足りなければ older でバックフィル
-        if fetched.count < targetCount {
-            olderOtherPostsQuery().getDocuments { snap2, err2 in
-                if let err2 = err2 {
-                    print("older query error:", err2)
-                }
-                let docs2 = prioritizedDocsByPreferredLanguage(snap2?.documents ?? [])
-                for doc in docs2 {
-                    if let b = candidateBubble(from: doc, current: fetched, excluding: excluding) {
-                        if profanityFilterEnabled && containsBannedWord(in: b.message) { continue }
-                        excluding.insert(doc.documentID)
-                        fetched.append(b)
-                        if fetched.count >= targetCount { break }
-                    }
-                }
-
-                DispatchQueue.main.async {
-                    self.mergeOtherBubbles(fetched)
-                }
-            }
-        } else {
-            DispatchQueue.main.async {
-                self.mergeOtherBubbles(fetched)
-            }
+        DispatchQueue.main.async {
+            self.mergeOtherBubbles(fetched)
         }
     }
 
@@ -15190,15 +15155,8 @@ struct BubbleSNSView: View {
             }
         }
 
-        // 複数の query を順に試す構成
         attemptFetch(from: recentOtherPostsQuery()) {
-            if fetched.count < UIConst.targetTimelineCount {
-                attemptFetch(from: olderOtherPostsQuery()) {
-                    self.bubbles = fetched
-                }
-            } else {
-                self.bubbles = fetched
-            }
+            self.bubbles = fetched
         }
     }
     private func uploadInitialMessagesToFirestore() {
@@ -16029,7 +15987,8 @@ struct BubbleSNSView: View {
             excluding.insert(last)
         }
 
-        // まず listener が保持しているプールから 1 件選ぶ（未読優先）。
+        // Listener が保持しているプール（最新 100 件）から 1 件選ぶ。
+        // 未読優先 × timestamp 降順で並んでいるため、条件に合う最初の 1 件を採用。
         let sortedPool = prioritizedDocsByPreferredLanguage(otherBubblesPool)
         for doc in sortedPool {
             guard let b = candidateBubble(from: doc, current: bubbles, excluding: excluding) else { continue }
@@ -16044,30 +16003,8 @@ struct BubbleSNSView: View {
             return
         }
 
-        // プールから取れなかった場合は older(3 日より前) にフォールバック。
-        olderOtherPostsQuery().getDocuments { snapshot, error in
-            if let error = error {
-                print("refill error:", error)
-                onAdded?(nil)
-                return
-            }
-
-            let docs = prioritizedDocsByPreferredLanguage(snapshot?.documents ?? [])
-            for doc in docs {
-                guard let b = candidateBubble(from: doc, current: bubbles, excluding: excluding) else { continue }
-                if profanityFilterEnabled && containsBannedWord(in: b.message) { continue }
-
-                excluding.insert(doc.documentID)
-                DispatchQueue.main.async {
-                    self.startBubbleFadeIn(for: b.id)
-                    self.bubbles.append(b)
-                    onAdded?(b)
-                }
-                return
-            }
-
-            onAdded?(nil)
-        }
+        // プールから選べなかった = 表示可能なバブルが現在存在しない。
+        onAdded?(nil)
     }
 
     private func fetchOneRecentOtherBubble(
