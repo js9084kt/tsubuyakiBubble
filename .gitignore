@@ -56,3 +56,9 @@ fastlane/test_output
 
 # Claude Code のローカル設定（共有しない方が良いもの）
 .claude/settings.local.json
+
+# Firebase 認証情報（絶対にコミット禁止）
+service-account*.json
+scripts/service-account*.json
+scripts/node_modules/
+scripts/package-lock.json

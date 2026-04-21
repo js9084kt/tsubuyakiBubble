@@ -1,0 +1,12 @@
+{
+  "name": "water-scripts",
+  "private": true,
+  "type": "module",
+  "description": "One-off maintenance scripts (not part of the iOS app build).",
+  "scripts": {
+    "backfill-isPrivate": "node backfill-isPrivate.mjs"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.0"
+  }
+}
