@@ -15766,22 +15766,41 @@ struct BubbleSNSView: View {
     /// 自分バブルを「他バブルと重ならず、かつ見た目が必ず変わる」ように再配置
     private func relocateMyBubble(_ bubble: Bubble, message: String, docId: String?, timestamp: Date) -> Bubble {
         let others = bubbles.filter { $0.id != bubble.id }
+        let oldPos = bubble.basePosition
+        // 「動いた感」を出すため、前回位置から画面幅の 40% 以上離れた位置を優先採用する。
+        // 見つからなければ距離要件を緩和してリトライ。
+        let minMoveDistance = max(viewSize.width * 0.40, 120)
 
-        // 複数回試行して重ならない位置を探す
-        for _ in 0..<30 {
-            let size = CGFloat.random(in: effectiveBubbleSizeRange)
-            let pos = makePosition(size: size)
-            var candidate = createBubble(position: pos, size: size, message: message, isMine: true)
-            candidate.docId = docId
-            candidate.timestamp = timestamp
-            candidate.tailLeft = Bool.random()
-            candidate.bubbleColorType = BubbleColor.randomFrom(selectedBubbleColors)
-            if let placed = placeWithoutOverlap(candidate, against: others) {
-                return placed
+        func makeCandidate(requireFarFrom oldPos: CGPoint?, minDist: CGFloat) -> Bubble? {
+            for _ in 0..<30 {
+                let size = CGFloat.random(in: effectiveBubbleSizeRange)
+                let pos = makePosition(size: size)
+                if let oldPos {
+                    let dist = hypot(pos.x - oldPos.x, pos.y - oldPos.y)
+                    if dist < minDist { continue }
+                }
+                var candidate = createBubble(position: pos, size: size, message: message, isMine: true)
+                candidate.docId = docId
+                candidate.timestamp = timestamp
+                candidate.tailLeft = Bool.random()
+                candidate.bubbleColorType = BubbleColor.randomFrom(selectedBubbleColors)
+                if let placed = placeWithoutOverlap(candidate, against: others) {
+                    return placed
+                }
             }
+            return nil
         }
 
-        // フォールバック: 最後の候補をそのまま返す
+        // 1st: 離れた位置を要求
+        if let placed = makeCandidate(requireFarFrom: oldPos, minDist: minMoveDistance) {
+            return placed
+        }
+        // 2nd: 距離要件を撤廃して再挑戦
+        if let placed = makeCandidate(requireFarFrom: nil, minDist: 0) {
+            return placed
+        }
+
+        // フォールバック: 重なり無視で位置だけ別ランダムに
         let size = CGFloat.random(in: effectiveBubbleSizeRange)
         let pos = makePosition(size: size)
         var fallback = createBubble(position: pos, size: size, message: message, isMine: true)
