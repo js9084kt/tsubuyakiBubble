@@ -14810,11 +14810,16 @@ struct BubbleSNSView: View {
     }
 
     private func prioritizedDocsByPreferredLanguage(_ docs: [QueryDocumentSnapshot]) -> [QueryDocumentSnapshot] {
-        // 未読 > 既読 × 優先言語 > 非優先言語 の 4 象限で並べる。
-        // 各象限内は docs の元順序（= Firestore の timestamp DESC）を維持する。
-        // 結果として「未読の中で最も新しい → 未読の古いもの → 既読の新しい →
-        // 既読の古い」という順序になり、新しい投稿が常に先に選ばれる。
+        // 4 象限で並べる:
+        //   1. 未読 × 優先言語 × timestamp 降順（Firestore 順を維持）
+        //   2. 未読 × 非優先言語 × timestamp 降順
+        //   3. 既読 × 優先言語 × LRU 昇順（しばらく見てないものが先）
+        //   4. 既読 × 非優先言語 × LRU 昇順
+        //
+        // 既読は「最後に見た時刻が古い順」にすることで、過去に見たバブル 45 件
+        // 全体を順繰りに回れるようにする（timestamp 順だと最新 N 件に偏る）。
         let seen = SeenBubblesManager.seenSet()
+        let seenRank = SeenBubblesManager.seenRank()
 
         var unseenPreferred: [QueryDocumentSnapshot] = []
         var unseenOther: [QueryDocumentSnapshot] = []
@@ -14831,6 +14836,10 @@ struct BubbleSNSView: View {
             case (true, false):  seenOther.append(doc)
             }
         }
+
+        // 既読象限を LRU 昇順（= rank が小さいものが先 = 古くに見たものが先）に並べ替え
+        seenPreferred.sort { (seenRank[$0.documentID] ?? .max) < (seenRank[$1.documentID] ?? .max) }
+        seenOther.sort     { (seenRank[$0.documentID] ?? .max) < (seenRank[$1.documentID] ?? .max) }
 
         return unseenPreferred + unseenOther + seenPreferred + seenOther
     }
@@ -16831,6 +16840,9 @@ enum HiddenPostsManager {
 /// ユーザーがタップして詳細を開いた他人のバブル docId を記録する。
 /// 表示候補の選出時に「未読 > 既読」で並び替えるために使う。
 /// 完全に除外するのではなく「優先度を下げる」用途。
+///
+/// 内部のリストは「見たのが古い順」に並んでおり、末尾が「最後に見た docId」。
+/// これにより候補選出時に「しばらく見てない既読」を優先して出せる（LRU 的な挙動）。
 enum SeenBubblesManager {
     private static let key = "user_seenBubbleIds"
     private static let maxCount = 1000
@@ -16856,6 +16868,16 @@ enum SeenBubblesManager {
     /// 並び替え用に Set で返す（O(1) contains 用）。
     static func seenSet() -> Set<String> {
         loadSet()
+    }
+
+    /// docId → 既読リストでの位置（小さい = 古くに見た）を返す辞書。
+    /// LRU 順ソートに使う。既読でない docId は含まない。
+    static func seenRank() -> [String: Int] {
+        let list = loadList()
+        var rank: [String: Int] = [:]
+        rank.reserveCapacity(list.count)
+        for (i, id) in list.enumerated() { rank[id] = i }
+        return rank
     }
 
     private static func loadList() -> [String] {
