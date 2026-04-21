@@ -15717,7 +15717,11 @@ struct BubbleSNSView: View {
         }
 
         AnalyticsService.bubbleOpened(isMine: false)
-        if let id = bubble.docId { lastPoppedDocId = id }
+        if let id = bubble.docId {
+            lastPoppedDocId = id
+            // 既読として記録（次回以降の表示優先度を下げるため）
+            SeenBubblesManager.markSeen(docId: id)
+        }
         selectedBubble = bubble
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
