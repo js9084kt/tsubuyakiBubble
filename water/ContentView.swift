@@ -14806,8 +14806,9 @@ struct BubbleSNSView: View {
 
     private func prioritizedDocsByPreferredLanguage(_ docs: [QueryDocumentSnapshot]) -> [QueryDocumentSnapshot] {
         // 未読 > 既読 × 優先言語 > 非優先言語 の 4 象限で並べる。
-        // 各象限内はシャッフルして偏りを抑える。
-        let shuffled = docs.shuffled()
+        // 各象限内は docs の元順序（= Firestore の timestamp DESC）を維持する。
+        // 結果として「未読の中で最も新しい → 未読の古いもの → 既読の新しい →
+        // 既読の古い」という順序になり、新しい投稿が常に先に選ばれる。
         let seen = SeenBubblesManager.seenSet()
 
         var unseenPreferred: [QueryDocumentSnapshot] = []
@@ -14815,7 +14816,7 @@ struct BubbleSNSView: View {
         var seenPreferred: [QueryDocumentSnapshot] = []
         var seenOther: [QueryDocumentSnapshot] = []
 
-        for doc in shuffled {
+        for doc in docs {
             let isSeen = seen.contains(doc.documentID)
             let isPreferred = documentMatchesPreferredLanguage(doc)
             switch (isSeen, isPreferred) {
