@@ -14801,6 +14801,11 @@ struct BubbleSNSView: View {
         if HiddenPostsManager.isHidden(docId: odoc) { return nil }
         // 他人の非公開投稿は除外
         if (data["isPrivate"] as? Bool) == true { return nil }
+        // 同じ投稿者の他人バブルが画面内に既定数以上ある場合は後回し
+        // （特定ユーザーがタイムラインを独占するのを防ぐ）
+        let maxPerAuthor = 3
+        let sameAuthorCount = current.filter { !$0.isMine && $0.userId == uid }.count
+        if sameAuthorCount >= maxPerAuthor { return nil }
         return makeDisplayBubble(from: doc, excluding: current)
     }
 
