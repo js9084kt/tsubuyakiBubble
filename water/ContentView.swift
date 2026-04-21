@@ -12682,11 +12682,16 @@ struct BubbleSNSView: View {
 
         for chunk in slice.chunked(into: 10) {
             group.enter()
-            col.whereField(FieldPath.documentID(), in: chunk).getDocuments { snap, err in
-                if let err = err { print("fetchNextLikedPostsPage error:", err) }
-                if let docs = snap?.documents { collected.append(contentsOf: docs) }
-                group.leave()
-            }
+            // isPrivate=false のみ。他ユーザが後から private に切り替えたバブルは
+            // いいね済みでも表示から外す（Firestore ルールが読み取り自体を拒否するため、
+            // 事前に filter しておかないとクエリ全体が失敗する）
+            col.whereField(FieldPath.documentID(), in: chunk)
+                .whereField("isPrivate", isEqualTo: false)
+                .getDocuments { snap, err in
+                    if let err = err { print("fetchNextLikedPostsPage error:", err) }
+                    if let docs = snap?.documents { collected.append(contentsOf: docs) }
+                    group.leave()
+                }
         }
 
         group.notify(queue: .main) {
@@ -14771,6 +14776,7 @@ struct BubbleSNSView: View {
     private func recentOtherPostsQuery() -> Query {
         let db = Firestore.firestore()
         return db.collection("bubbles")
+            .whereField("isPrivate", isEqualTo: false)
             .whereField("timestamp", isGreaterThan: Timestamp(date: cutoffDate))
             .order(by: "timestamp", descending: true)
             .limit(to: 100)
@@ -14780,6 +14786,7 @@ struct BubbleSNSView: View {
     private func olderOtherPostsQuery() -> Query {
         let db = Firestore.firestore()
         return db.collection("bubbles")
+            .whereField("isPrivate", isEqualTo: false)
             .whereField("timestamp", isLessThan: Timestamp(date: cutoffDate))
             .order(by: "timestamp", descending: true)
             .limit(to: 100)
@@ -15070,6 +15077,7 @@ struct BubbleSNSView: View {
     ) {
         let db = Firestore.firestore()
         db.collection("bubbles")
+            .whereField("isPrivate", isEqualTo: false)
             .order(by: "timestamp", descending: true)
             .limit(to: 200)
             .getDocuments { snapshot, error in
