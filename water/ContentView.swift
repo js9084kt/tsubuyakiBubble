@@ -16808,6 +16808,50 @@ enum HiddenPostsManager {
     }
 }
 
+// MARK: - 既読バブル管理
+/// ユーザーがタップして詳細を開いた他人のバブル docId を記録する。
+/// 表示候補の選出時に「未読 > 既読」で並び替えるために使う。
+/// 完全に除外するのではなく「優先度を下げる」用途。
+enum SeenBubblesManager {
+    private static let key = "user_seenBubbleIds"
+    private static let maxCount = 1000
+
+    /// docId を既読に追加する。既に存在する場合は末尾（最新）に移す。
+    /// 容量を超えたら古いものから捨てる。
+    static func markSeen(docId: String) {
+        var list = loadList()
+        if let existing = list.firstIndex(of: docId) {
+            list.remove(at: existing)
+        }
+        list.append(docId)
+        if list.count > maxCount {
+            list.removeFirst(list.count - maxCount)
+        }
+        save(list)
+    }
+
+    static func isSeen(docId: String) -> Bool {
+        loadSet().contains(docId)
+    }
+
+    /// 並び替え用に Set で返す（O(1) contains 用）。
+    static func seenSet() -> Set<String> {
+        loadSet()
+    }
+
+    private static func loadList() -> [String] {
+        UserDefaults.standard.stringArray(forKey: key) ?? []
+    }
+
+    private static func loadSet() -> Set<String> {
+        Set(loadList())
+    }
+
+    private static func save(_ list: [String]) {
+        UserDefaults.standard.set(list, forKey: key)
+    }
+}
+
 // MARK: - 利用規約同意管理
 enum TermsAgreementManager {
     private static let agreedKey = "terms_agreed_v1"
