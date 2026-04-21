@@ -14813,19 +14813,28 @@ struct BubbleSNSView: View {
     }
 
     private func prioritizedDocsByPreferredLanguage(_ docs: [QueryDocumentSnapshot]) -> [QueryDocumentSnapshot] {
+        // 未読 > 既読 × 優先言語 > 非優先言語 の 4 象限で並べる。
+        // 各象限内はシャッフルして偏りを抑える。
         let shuffled = docs.shuffled()
-        var preferred: [QueryDocumentSnapshot] = []
-        var others: [QueryDocumentSnapshot] = []
+        let seen = SeenBubblesManager.seenSet()
+
+        var unseenPreferred: [QueryDocumentSnapshot] = []
+        var unseenOther: [QueryDocumentSnapshot] = []
+        var seenPreferred: [QueryDocumentSnapshot] = []
+        var seenOther: [QueryDocumentSnapshot] = []
 
         for doc in shuffled {
-            if documentMatchesPreferredLanguage(doc) {
-                preferred.append(doc)
-            } else {
-                others.append(doc)
+            let isSeen = seen.contains(doc.documentID)
+            let isPreferred = documentMatchesPreferredLanguage(doc)
+            switch (isSeen, isPreferred) {
+            case (false, true):  unseenPreferred.append(doc)
+            case (false, false): unseenOther.append(doc)
+            case (true, true):   seenPreferred.append(doc)
+            case (true, false):  seenOther.append(doc)
             }
         }
 
-        return preferred + others
+        return unseenPreferred + unseenOther + seenPreferred + seenOther
     }
 
     private func documentMatchesPreferredLanguage(_ doc: QueryDocumentSnapshot) -> Bool {
