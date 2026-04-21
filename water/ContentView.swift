@@ -15070,7 +15070,11 @@ struct BubbleSNSView: View {
         if let last = lastPoppedDocId {
             excluding.insert(last)
         }
-        let targetCount = maxBubbleCount
+        // mergeOtherBubbles で自分バブル 1 件が先に追加される前提で、
+        // 他人バブルの枠は maxBubbleCount - 1 に抑える。こうしないと画面上の
+        // 合計が maxBubbleCount を超え、以降の refill で常に「slot 満杯」
+        // 判定となって popした元バブルが復元され続けるループに陥る。
+        let targetCount = max(0, maxBubbleCount - 1)
 
         let docs = prioritizedDocsByPreferredLanguage(otherBubblesPool)
         for doc in docs {
