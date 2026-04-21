@@ -1566,15 +1566,15 @@ enum L {
 
     static func backgroundName(_ type: BackgroundType) -> String {
         switch type {
-        case .sunset: return t(ja: "水平線", en: "Horizon", [.zhHans: "地平线", .zhHant: "地平線", .ko: "수평선", .es: "Horizonte", .fr: "Horizon", .de: "Horizont", .ptBR: "Horizonte", .it: "Orizzonte", .th: "เส้นขอบฟ้า", .id: "Horizon", .vi: "Đường chân trời"])
-        case .desert: return t(ja: "一本道", en: "Lone Road", [.zhHans: "一条路", .zhHant: "一條路", .ko: "외길", .es: "Camino solitario", .fr: "Route solitaire", .de: "Einsame Straße", .ptBR: "Estrada solitária", .it: "Strada solitaria", .th: "ถนนสายเดียว", .id: "Jalan sunyi", .vi: "Con đường đơn độc"])
-        case .beach: return t(ja: "カフェ", en: "Cafe", [.zhHans: "咖啡馆", .zhHant: "咖啡館", .ko: "카페", .es: "Cafe", .fr: "Cafe", .de: "Café", .ptBR: "Café", .it: "Caffè", .th: "คาเฟ่", .id: "Kafe", .vi: "Quan cà phê"])
-        case .forest: return t(ja: "木漏れ日", en: "Sunlit Leaves", [.zhHans: "树影阳光", .zhHant: "樹影陽光", .ko: "나뭇잎 사이 햇살", .es: "Luz entre hojas", .fr: "Lumiere entre les feuilles", .de: "Licht zwischen den Blaettern", .ptBR: "Luz entre folhas", .it: "Luce tra le foglie", .th: "แสงลอดใบไม้", .id: "Cahaya sela daun", .vi: "Nang qua tan la"])
-        case .city: return t(ja: "鳥居", en: "Torii", [.zhHans: "鸟居", .zhHant: "鳥居", .ko: "도리이", .es: "Torii", .fr: "Torii", .de: "Torii", .ptBR: "Torii", .it: "Torii", .th: "โทริอิ", .id: "Torii", .vi: "Cong Torii"])
-        case .urban: return t(ja: "ベランダ", en: "Balcony", [.zhHans: "阳台", .zhHant: "陽台", .ko: "베란다", .es: "Balcon", .fr: "Balcon", .de: "Balkon", .ptBR: "Varanda", .it: "Balcone", .th: "ระเบียง", .id: "Balkon", .vi: "Ban cong"])
-        case .stars: return t(ja: "風車と丘", en: "Windmill Hill", [.zhHans: "风车与山丘", .zhHant: "風車與山丘", .ko: "풍차와 언덕", .es: "Molino y colina", .fr: "Moulin et colline", .de: "Windmuehlenhuegel", .ptBR: "Moinho e colina", .it: "Mulino e collina", .th: "กังหันลมกับเนินเขา", .id: "Kincir dan bukit", .vi: "Coi xay gio va doi"])
-        case .sakura: return t(ja: "桜と水鏡", en: "Cherry and Reflection", [.zhHans: "樱花与水镜", .zhHant: "櫻花與水鏡", .ko: "벚꽃과 수면", .es: "Cerezos y reflejo", .fr: "Cerisiers et reflet", .de: "Kirschblueten und Spiegelung", .ptBR: "Cerejeiras e reflexo", .it: "Ciliegi e riflesso", .th: "ซากุระกับเงาสะท้อนน้ำ", .id: "Sakura dan pantulan", .vi: "Hoa anh dao va mat nuoc"])
-        case .snowycity: return t(ja: "雪と街灯", en: "Snow and Lamp", [.zhHans: "雪与街灯", .zhHant: "雪與街燈", .ko: "눈과 가로등", .es: "Nieve y farol", .fr: "Neige et lampadaire", .de: "Schnee und Strassenlaterne", .ptBR: "Neve e poste de luz", .it: "Neve e lampione", .th: "หิมะกับโคมไฟถนน", .id: "Salju dan lampu jalan", .vi: "Tuyet va den duong"])
+        case .lighthouse:   return t(ja: "灯台と海", en: "Lighthouse and Sea", [.zhHans: "灯塔与海", .zhHant: "燈塔與海", .ko: "등대와 바다", .es: "Faro y mar", .fr: "Phare et mer", .de: "Leuchtturm und Meer", .ptBR: "Farol e mar", .it: "Faro e mare", .th: "ประภาคารและทะเล", .id: "Mercusuar dan laut", .vi: "Hải đăng và biển"])
+        case .lonePath:     return t(ja: "一本道", en: "Lone Road", [.zhHans: "一条路", .zhHant: "一條路", .ko: "외길", .es: "Camino solitario", .fr: "Route solitaire", .de: "Einsame Straße", .ptBR: "Estrada solitária", .it: "Strada solitaria", .th: "ถนนสายเดียว", .id: "Jalan sunyi", .vi: "Con đường đơn độc"])
+        case .cafe:         return t(ja: "カフェ", en: "Cafe", [.zhHans: "咖啡馆", .zhHant: "咖啡館", .ko: "카페", .es: "Cafe", .fr: "Cafe", .de: "Café", .ptBR: "Café", .it: "Caffè", .th: "คาเฟ่", .id: "Kafe", .vi: "Quan cà phê"])
+        case .sunlitLeaves: return t(ja: "木漏れ日", en: "Sunlit Leaves", [.zhHans: "树影阳光", .zhHant: "樹影陽光", .ko: "나뭇잎 사이 햇살", .es: "Luz entre hojas", .fr: "Lumiere entre les feuilles", .de: "Licht zwischen den Blaettern", .ptBR: "Luz entre folhas", .it: "Luce tra le foglie", .th: "แสงลอดใบไม้", .id: "Cahaya sela daun", .vi: "Nang qua tan la"])
+        case .horizon:      return t(ja: "水平線", en: "Horizon", [.zhHans: "地平线", .zhHant: "地平線", .ko: "수평선", .es: "Horizonte", .fr: "Horizon", .de: "Horizont", .ptBR: "Horizonte", .it: "Orizzonte", .th: "เส้นขอบฟ้า", .id: "Horizon", .vi: "Đường chân trời"])
+        case .balcony:      return t(ja: "ベランダ", en: "Balcony", [.zhHans: "阳台", .zhHant: "陽台", .ko: "베란다", .es: "Balcon", .fr: "Balcon", .de: "Balkon", .ptBR: "Varanda", .it: "Balcone", .th: "ระเบียง", .id: "Balkon", .vi: "Ban cong"])
+        case .windmillHill: return t(ja: "風車と丘", en: "Windmill Hill", [.zhHans: "风车与山丘", .zhHant: "風車與山丘", .ko: "풍차와 언덕", .es: "Molino y colina", .fr: "Moulin et colline", .de: "Windmuehlenhuegel", .ptBR: "Moinho e colina", .it: "Mulino e collina", .th: "กังหันลมกับเนินเขา", .id: "Kincir dan bukit", .vi: "Coi xay gio va doi"])
+        case .cherryMirror: return t(ja: "桜と水鏡", en: "Cherry and Reflection", [.zhHans: "樱花与水镜", .zhHant: "櫻花與水鏡", .ko: "벚꽃과 수면", .es: "Cerezos y reflejo", .fr: "Cerisiers et reflet", .de: "Kirschblueten und Spiegelung", .ptBR: "Cerejeiras e reflexo", .it: "Ciliegi e riflesso", .th: "ซากุระกับเงาสะท้อนน้ำ", .id: "Sakura dan pantulan", .vi: "Hoa anh dao va mat nuoc"])
+        case .snowLamp:     return t(ja: "雪と街灯", en: "Snow and Lamp", [.zhHans: "雪与街灯", .zhHant: "雪與街燈", .ko: "눈과 가로등", .es: "Nieve y farol", .fr: "Neige et lampadaire", .de: "Schnee und Strassenlaterne", .ptBR: "Neve e poste de luz", .it: "Neve e lampione", .th: "หิมะกับโคมไฟถนน", .id: "Salju dan lampu jalan", .vi: "Tuyet va den duong"])
         }
     }
 
@@ -1658,11 +1658,11 @@ enum AudioPrefs {
     private static let ud = UserDefaults.standard
 
     static var bgmVolume: Float {
-        get { ud.object(forKey: DefaultsKey.bgmVolume) as? Float ?? 0.2 }
+        get { ud.object(forKey: DefaultsKey.bgmVolume) as? Float ?? 0.8 }
         set { ud.set(newValue, forKey: DefaultsKey.bgmVolume) }
     }
     static var sfxVolume: Float {
-        get { ud.object(forKey: DefaultsKey.sfxVolume) as? Float ?? 0.2 }
+        get { ud.object(forKey: DefaultsKey.sfxVolume) as? Float ?? 0.8 }
         set { ud.set(newValue, forKey: DefaultsKey.sfxVolume) }
     }
     static var bgmMuted: Bool {
@@ -1675,8 +1675,8 @@ enum AudioPrefs {
     }
     static func registerDefaults() {
             UserDefaults.standard.register(defaults: [
-                DefaultsKey.bgmVolume: 0.2,
-                DefaultsKey.sfxVolume: 0.2,
+                DefaultsKey.bgmVolume: 0.8,
+                DefaultsKey.sfxVolume: 0.8,
                 DefaultsKey.bgmMuted:  false,
                 DefaultsKey.sfxMuted:  false,
             ])
@@ -2439,15 +2439,17 @@ struct HeartShape: Shape {
 
 // MARK: - 背景タイプ
 enum BackgroundType: String, CaseIterable, Identifiable {
-    case sunset = "水平線"
-    case desert = "一本道"
-    case beach = "カフェ"
-    case forest = "木漏れ日"
-    case city = "鳥居"
-    case urban = "ベランダ"
-    case stars = "風車と丘"
-    case sakura = "桜と水鏡"
-    case snowycity = "雪と街灯"
+    // --- フリー ---
+    case horizon      = "horizon"         // 旧: city   / 鳥居 → 水平線
+    case lonePath     = "lone_path"       // 旧: desert / 一本道
+    case cafe         = "cafe"            // 旧: beach  / カフェ
+    case sunlitLeaves = "sunlit_leaves"   // 旧: forest / 木漏れ日
+    // --- プレミアム ---
+    case lighthouse   = "lighthouse"      // 旧: sunset / 水平線 → 灯台と海
+    case balcony      = "balcony"         // 旧: urban  / ベランダ
+    case windmillHill = "windmill_hill"   // 旧: stars  / 風車と丘
+    case cherryMirror = "cherry_mirror"   // 旧: sakura / 桜と水鏡
+    case snowLamp     = "snow_lamp"       // 旧: snowycity / 雪と街灯
 
     var id: String { rawValue }
 
@@ -2457,40 +2459,54 @@ enum BackgroundType: String, CaseIterable, Identifiable {
 
     var icon: String {
         switch self {
-        case .sunset:     return "sun.max"
-        case .desert:     return "signpost.right"
-        case .beach:      return "cup.and.saucer.fill"
-        case .forest:     return "leaf"
-        case .city:       return "house"
-        case .urban:      return "building.2.fill"
-        case .stars:      return "wind"
-        case .sakura:     return "tree.fill"
-        case .snowycity:  return "snow"
+        case .lighthouse:   return "sun.max"
+        case .lonePath:     return "signpost.right"
+        case .cafe:         return "cup.and.saucer.fill"
+        case .sunlitLeaves: return "leaf"
+        case .horizon:      return "house"
+        case .balcony:      return "building.2.fill"
+        case .windmillHill: return "wind"
+        case .cherryMirror: return "tree.fill"
+        case .snowLamp:     return "snow"
         }
     }
 }
 
 extension BackgroundType {
+    /// 旧 rawValue / 旧テーマ名 / 旧 enum case 名（英語）を新 case に対応付ける。
+    /// 既存ユーザーの UserDefaults 保存値と、ウィジェット側の stable key 両方のマイグレーションに使う。
     static let legacyRawValueMap: [String: BackgroundType] = [
-        "海岸": .sunset,
-        "水平線": .sunset,
-        "砂漠": .desert,
-        "一本道": .desert,
-        "浜辺": .beach,
-        "カフェ": .beach,
-        "森": .forest,
-        "木漏れ日": .forest,
-        "町": .city,
-        "鳥居": .city,
-        "都会": .urban,
-        "ベランダ": .urban,
-        "大空": .stars,
-        "風車と丘": .stars,
-        "桜": .sakura,
-        "桜と水鏡": .sakura,
-        "雪の町": .snowycity,
-        "雪と街灯": .snowycity,
-        "海底": .sunset
+        // 旧 enum case 名 (英語・stable key)
+        "sunset":    .lighthouse,
+        "desert":    .lonePath,
+        "beach":     .cafe,
+        "forest":    .sunlitLeaves,
+        "city":      .horizon,
+        "urban":     .balcony,
+        "stars":     .windmillHill,
+        "sakura":    .cherryMirror,
+        "snowycity": .snowLamp,
+
+        // 旧 rawValue / 旧テーマ名（日本語）
+        "海岸":     .lighthouse,
+        "海底":     .lighthouse,
+        "水平線":   .lighthouse,   // 旧「水平線」背景は新「灯台と海」に一致
+        "砂漠":     .lonePath,
+        "一本道":   .lonePath,
+        "浜辺":     .cafe,
+        "カフェ":   .cafe,
+        "森":       .sunlitLeaves,
+        "木漏れ日": .sunlitLeaves,
+        "町":       .horizon,       // 旧「鳥居」表示名が「水平線」になり、新 case は .horizon
+        "鳥居":     .horizon,
+        "都会":     .balcony,
+        "ベランダ": .balcony,
+        "大空":     .windmillHill,
+        "風車と丘": .windmillHill,
+        "桜":       .cherryMirror,
+        "桜と水鏡": .cherryMirror,
+        "雪の町":   .snowLamp,
+        "雪と街灯": .snowLamp
     ]
 
     static func migrated(from raw: String?) -> BackgroundType? {
@@ -2500,15 +2516,15 @@ extension BackgroundType {
 
     var bgmFileName: String? {
         switch self {
-        case .forest:     return "bgm_forest"
-        case .sakura:     return "bgm_cave"
-        case .desert:     return "bgm_desert"
-        case .sunset:     return "bgm_sunset"
-        case .stars:      return "bgm_stars"
-        case .snowycity:  return "bgm_snowycity"
-        case .city:       return "bgm_city"
-        case .beach:      return "bgm_beach"       // 🆕
-        case .urban:      return "bgm_urban"       // 🆕
+        case .lighthouse:   return "bgm_lighthouse"
+        case .lonePath:     return "bgm_lone_path"
+        case .cafe:         return "bgm_cafe"
+        case .sunlitLeaves: return "bgm_sunlit_leaves"
+        case .horizon:      return "bgm_horizon"
+        case .balcony:      return "bgm_balcony"
+        case .windmillHill: return "bgm_windmill_hill"
+        case .cherryMirror: return "bgm_cherry_mirror"
+        case .snowLamp:     return "bgm_snow_lamp"
         }
     }
 }
@@ -2595,8 +2611,8 @@ import AVFoundation
 ///   - ミキサ音量が 0 なら再生自体をスキップ
 ///   - 0% 設定時に全 PlayerNode を stop/reset して、すでにキューされた短音も遮断
 final class SFXManager {
-    private let outputCeiling: Float = 0.25
-    private let volumeCurveExponent: Float = 1.85
+    private let outputCeiling: Float = 0.8
+    private let volumeCurveExponent: Float = 1.3
 
     // MARK: - Singleton
     static let shared = SFXManager()
@@ -2835,6 +2851,8 @@ final class SFXManager {
             player.volume = 0.7
         case "menu_click3":                // ★ 新規
             player.volume = 0.8             // ← 好きな値に調整
+        case "ぱっ":                        // つぶやきバブル：デフォ0.8 → さらに+50%（1.2 は 1.0 にクリップされるため実効値 1.0）
+            player.volume = 1.0
         default:
             player.volume = 1.0
         }
@@ -3144,8 +3162,8 @@ import Foundation
 /// - `AudioPrefs.bgmVolume: Float` / `AudioPrefs.bgmMuted: Bool`
 /// - `BackgroundType.bgmFileName: String?` （拡張子無しのファイル名）
 final class BGMManager {
-    private let outputCeiling: Float = 0.25
-    private let volumeCurveExponent: Float = 1.85
+    private let outputCeiling: Float = 0.8
+    private let volumeCurveExponent: Float = 1.3
 
     // MARK: - Singleton
     static let shared = BGMManager()
@@ -3162,7 +3180,7 @@ final class BGMManager {
 
     /// ユーザーが指定した目標音量（0...1）
     /// ミュート中はプレイヤーに反映されません
-    var volume: Float = 0.2 {
+    var volume: Float = 0.8 {
         didSet {
             AudioPrefs.bgmVolume = volume
             guard !isMuted else { return }
@@ -7620,7 +7638,7 @@ struct CustomMenuView: View {
                                                     } else {
                                                         clickSpring {
                                                             isRandomBackground = true
-                                                            let random = BackgroundType.allCases.randomElement() ?? .sunset
+                                                            let random = BackgroundType.allCases.randomElement() ?? .lighthouse
                                                             backgroundType = random
                                                         }
                                                     }
@@ -7737,15 +7755,15 @@ struct CustomMenuView: View {
     // MARK: - 背景アセット名（ベース/フェーズ別）& 画像解決
     private func baseBackgroundName(for bg: BackgroundType) -> String {
         switch bg {
-        case .sunset:     return "水平線"
-        case .desert:     return "一本道"
-        case .beach:      return "カフェ"
-        case .forest:     return "木漏れ日"
-        case .city:       return "鳥居"
-        case .urban:      return "ベランダ"
-        case .stars:      return "風車と丘"
-        case .sakura:     return "桜と水鏡"
-        case .snowycity:  return "雪と街灯"
+        case .lighthouse:   return "lighthouse"
+        case .lonePath:     return "lone_path"
+        case .cafe:         return "cafe"
+        case .sunlitLeaves: return "sunlit_leaves"
+        case .horizon:      return "horizon"
+        case .balcony:      return "balcony"
+        case .windmillHill: return "windmill_hill"
+        case .cherryMirror: return "cherry_mirror"
+        case .snowLamp:     return "snow_lamp"
         }
     }
 
@@ -7777,7 +7795,7 @@ struct CustomMenuView: View {
 extension BackgroundType {
     var isPremiumOnly: Bool {
         switch self {
-        case .sunset, .desert, .beach, .forest:
+        case .horizon, .lonePath, .cafe, .sunlitLeaves:
             return false
         default:
             return true
@@ -9947,7 +9965,7 @@ private struct PremiumBannerButton: View {
 
 private struct PremiumPaywallBackdrop: View {
     private var resolvedImage: UIImage? {
-        return UIImage(named: "ベランダ_night") ?? UIImage(named: "ベランダ")
+        return UIImage(named: "balcony_night") ?? UIImage(named: "balcony")
     }
 
     private var overlayColors: [Color] {
@@ -12062,7 +12080,7 @@ struct BubbleSNSView: View {
     @State private var tappedBubbleScale: CGFloat = 1.0
     @State private var pressingBubbleID: UUID? = nil
     @State private var shapeType: ShapeType = .glossyBubble
-    @State private var backgroundType: BackgroundType = .sunset
+    @State private var backgroundType: BackgroundType = .horizon
     @State private var isRandomShape: Bool = false
     @State private var isRandomBackground: Bool = false
     @State private var selectedBubbleColors: Set<BubbleColor> = [.pastelBlue]
@@ -12128,8 +12146,8 @@ struct BubbleSNSView: View {
     @State private var bubbleTranslationCache: [String: CachedBubbleTranslation] = [:]
     @State private var bubbleTapLock = false
     @State private var myBubbles: [Bubble] = []        // ★自分の日記
-    @State private var bgmVolume: Float = 0.2
-    @State private var sfxVolume: Float = 0.2
+    @State private var bgmVolume: Float = 0.8
+    @State private var sfxVolume: Float = 0.8
     @State private var messageSpeed: MessageSpeed = .normal
     private var isChromeHidden: Bool { showMenu || showSettings || showDiaryOverlay || showInput || showOverlay }
     @State private var likedListener: ListenerRegistration? = nil
@@ -12610,7 +12628,7 @@ struct BubbleSNSView: View {
             shapeType = newShape
         }
         if isRandomBackground && premiumStatus.isPremium {
-            let newBg = BackgroundType.allCases.randomElement() ?? .sunset
+            let newBg = BackgroundType.allCases.randomElement() ?? .lighthouse
             backgroundType = newBg
         }
     }
@@ -13314,7 +13332,7 @@ struct BubbleSNSView: View {
                     backgroundType = migrated
                     ud.set(migrated.rawValue, forKey: DefaultsKey.background)
                 } else {
-                    backgroundType = .sunset
+                    backgroundType = .horizon
                 }
                 appendWidgetDebugLog("onAppear loaded background=\(backgroundType.rawValue) stored=\(ud.string(forKey: DefaultsKey.background) ?? "nil")")
                 // ★ 朝フェーズかつ今日未抽選ならランダム再抽選
@@ -13720,31 +13738,21 @@ struct BubbleSNSView: View {
     // ベース名（テーマ固定）を返す
     private func baseBackgroundName(for type: BackgroundType) -> String {
         switch type {
-        case .sunset:     return "水平線"
-        case .desert:     return "一本道"
-        case .beach:      return "カフェ"
-        case .forest:     return "木漏れ日"
-        case .city:       return "鳥居"
-        case .urban:      return "ベランダ"
-        case .stars:      return "風車と丘"
-        case .sakura:     return "桜と水鏡"
-        case .snowycity:  return "雪と街灯"
+        case .lighthouse:   return "lighthouse"
+        case .lonePath:     return "lone_path"
+        case .cafe:         return "cafe"
+        case .sunlitLeaves: return "sunlit_leaves"
+        case .horizon:      return "horizon"
+        case .balcony:      return "balcony"
+        case .windmillHill: return "windmill_hill"
+        case .cherryMirror: return "cherry_mirror"
+        case .snowLamp:     return "snow_lamp"
         }
     }
 
-    // Widget側で言語非依存に識別するための安定キー
+    // Widget側で言語非依存に識別するための安定キー（= 新 rawValue と同一）
     private func widgetBackgroundCaseName(for type: BackgroundType) -> String {
-        switch type {
-        case .sunset:    return "sunset"
-        case .forest:    return "forest"
-        case .sakura:    return "sakura"
-        case .desert:    return "desert"
-        case .stars:     return "stars"
-        case .city:      return "city"
-        case .snowycity: return "snowycity"
-        case .beach:     return "beach"
-        case .urban:     return "urban"
-        }
+        return type.rawValue
     }
 
     // 時間帯（DayPhase）に応じた実画像名を返す：<ベース名>_<suffix>
@@ -15510,7 +15518,7 @@ struct BubbleSNSView: View {
         let phase = DayPhase.from()
         let base = baseBackgroundName(for: effectiveBg)
         let raw = effectiveBg.rawValue
-        let legacyBase = (effectiveBg == .sunset) ? "海" : raw
+        let legacyBase = (effectiveBg == .lighthouse) ? "海" : raw
         let candidates = [
             "\(base)_\(phaseSuffix(phase))",
             "\(legacyBase)_\(phaseSuffix(phase))",
@@ -15531,30 +15539,30 @@ struct BubbleSNSView: View {
     private func fallbackWidgetBackgroundImage(for type: BackgroundType, phase: DayPhase) -> UIImage {
         let colors: [UIColor]
         switch (type, phase) {
-        // 水平線
-        case (.sunset, .morning): colors = [UIColor(red: 0.60, green: 0.75, blue: 0.90, alpha: 1), UIColor(red: 0.85, green: 0.70, blue: 0.50, alpha: 1)]
-        case (.sunset, .daytime): colors = [UIColor(red: 0.30, green: 0.60, blue: 0.85, alpha: 1), UIColor(red: 0.15, green: 0.40, blue: 0.70, alpha: 1)]
-        case (.sunset, .evening): colors = [UIColor(red: 0.85, green: 0.40, blue: 0.30, alpha: 1), UIColor(red: 0.20, green: 0.15, blue: 0.35, alpha: 1)]
-        case (.sunset, .night):   colors = [UIColor(red: 0.05, green: 0.08, blue: 0.20, alpha: 1), UIColor(red: 0.10, green: 0.15, blue: 0.35, alpha: 1)]
+        // 灯台と海
+        case (.lighthouse, .morning): colors = [UIColor(red: 0.60, green: 0.75, blue: 0.90, alpha: 1), UIColor(red: 0.85, green: 0.70, blue: 0.50, alpha: 1)]
+        case (.lighthouse, .daytime): colors = [UIColor(red: 0.30, green: 0.60, blue: 0.85, alpha: 1), UIColor(red: 0.15, green: 0.40, blue: 0.70, alpha: 1)]
+        case (.lighthouse, .evening): colors = [UIColor(red: 0.85, green: 0.40, blue: 0.30, alpha: 1), UIColor(red: 0.20, green: 0.15, blue: 0.35, alpha: 1)]
+        case (.lighthouse, .night):   colors = [UIColor(red: 0.05, green: 0.08, blue: 0.20, alpha: 1), UIColor(red: 0.10, green: 0.15, blue: 0.35, alpha: 1)]
         // 風車と丘
-        case (.stars, .night):    colors = [UIColor(red: 0.02, green: 0.02, blue: 0.10, alpha: 1), UIColor(red: 0.08, green: 0.06, blue: 0.20, alpha: 1)]
-        case (.stars, _):         colors = [UIColor(red: 0.40, green: 0.60, blue: 0.90, alpha: 1), UIColor(red: 0.20, green: 0.35, blue: 0.70, alpha: 1)]
+        case (.windmillHill, .night): colors = [UIColor(red: 0.02, green: 0.02, blue: 0.10, alpha: 1), UIColor(red: 0.08, green: 0.06, blue: 0.20, alpha: 1)]
+        case (.windmillHill, _):      colors = [UIColor(red: 0.40, green: 0.60, blue: 0.90, alpha: 1), UIColor(red: 0.20, green: 0.35, blue: 0.70, alpha: 1)]
         // 木漏れ日
-        case (.forest, _):        colors = [UIColor(red: 0.10, green: 0.30, blue: 0.15, alpha: 1), UIColor(red: 0.05, green: 0.15, blue: 0.10, alpha: 1)]
+        case (.sunlitLeaves, _):      colors = [UIColor(red: 0.10, green: 0.30, blue: 0.15, alpha: 1), UIColor(red: 0.05, green: 0.15, blue: 0.10, alpha: 1)]
         // 桜と水鏡
-        case (.sakura, _):        colors = [UIColor(red: 0.90, green: 0.70, blue: 0.75, alpha: 1), UIColor(red: 0.60, green: 0.35, blue: 0.50, alpha: 1)]
+        case (.cherryMirror, _):      colors = [UIColor(red: 0.90, green: 0.70, blue: 0.75, alpha: 1), UIColor(red: 0.60, green: 0.35, blue: 0.50, alpha: 1)]
         // 一本道
-        case (.desert, _):        colors = [UIColor(red: 0.85, green: 0.70, blue: 0.45, alpha: 1), UIColor(red: 0.50, green: 0.30, blue: 0.15, alpha: 1)]
-        // 鳥居
-        case (.city, .night):     colors = [UIColor(red: 0.08, green: 0.08, blue: 0.15, alpha: 1), UIColor(red: 0.15, green: 0.12, blue: 0.25, alpha: 1)]
-        case (.city, _):          colors = [UIColor(red: 0.50, green: 0.55, blue: 0.65, alpha: 1), UIColor(red: 0.30, green: 0.32, blue: 0.40, alpha: 1)]
+        case (.lonePath, _):          colors = [UIColor(red: 0.85, green: 0.70, blue: 0.45, alpha: 1), UIColor(red: 0.50, green: 0.30, blue: 0.15, alpha: 1)]
+        // 水平線（旧「鳥居」）
+        case (.horizon, .night):      colors = [UIColor(red: 0.08, green: 0.08, blue: 0.15, alpha: 1), UIColor(red: 0.15, green: 0.12, blue: 0.25, alpha: 1)]
+        case (.horizon, _):           colors = [UIColor(red: 0.50, green: 0.55, blue: 0.65, alpha: 1), UIColor(red: 0.30, green: 0.32, blue: 0.40, alpha: 1)]
         // 雪と街灯
-        case (.snowycity, _):     colors = [UIColor(red: 0.75, green: 0.82, blue: 0.90, alpha: 1), UIColor(red: 0.40, green: 0.50, blue: 0.65, alpha: 1)]
+        case (.snowLamp, _):          colors = [UIColor(red: 0.75, green: 0.82, blue: 0.90, alpha: 1), UIColor(red: 0.40, green: 0.50, blue: 0.65, alpha: 1)]
         // カフェ
-        case (.beach, _):         colors = [UIColor(red: 0.55, green: 0.75, blue: 0.85, alpha: 1), UIColor(red: 0.30, green: 0.50, blue: 0.65, alpha: 1)]
+        case (.cafe, _):              colors = [UIColor(red: 0.55, green: 0.75, blue: 0.85, alpha: 1), UIColor(red: 0.30, green: 0.50, blue: 0.65, alpha: 1)]
         // ベランダ
-        case (.urban, .night):    colors = [UIColor(red: 0.05, green: 0.05, blue: 0.12, alpha: 1), UIColor(red: 0.12, green: 0.10, blue: 0.22, alpha: 1)]
-        case (.urban, _):         colors = [UIColor(red: 0.40, green: 0.42, blue: 0.50, alpha: 1), UIColor(red: 0.20, green: 0.22, blue: 0.30, alpha: 1)]
+        case (.balcony, .night):      colors = [UIColor(red: 0.05, green: 0.05, blue: 0.12, alpha: 1), UIColor(red: 0.12, green: 0.10, blue: 0.22, alpha: 1)]
+        case (.balcony, _):           colors = [UIColor(red: 0.40, green: 0.42, blue: 0.50, alpha: 1), UIColor(red: 0.20, green: 0.22, blue: 0.30, alpha: 1)]
         default: colors = [UIColor(red: 0.10, green: 0.15, blue: 0.30, alpha: 1), UIColor(red: 0.05, green: 0.08, blue: 0.20, alpha: 1)]
         }
 
@@ -16952,7 +16960,7 @@ struct TermsAgreementView: View {
             case .night:   return "_night"
             }
         }()
-        let bases = ["桜と水鏡", "風車と丘", "水平線", "ベランダ"]
+        let bases = ["cherry_mirror", "windmill_hill", "lighthouse", "balcony"]
         let base = bases[Int.random(in: 0..<bases.count)]
         return base + suffix
     }
@@ -18734,15 +18742,26 @@ struct BubbleSNSApp: App {
                        let comps = URLComponents(url: url, resolvingAgainstBaseURL: false),
                        let typeValue = comps.queryItems?.first(where: { $0.name == "type" })?.value {
                         let map: [String: String] = [
-                            "sunset": "水平線",
-                            "forest": "木漏れ日",
-                            "stars": "風車と丘",
-                            "desert": "一本道",
-                            "city": "鳥居",
-                            "sakura": "桜と水鏡",
-                            "snowycity": "雪と街灯",
-                            "beach": "カフェ",
-                            "urban": "ベランダ"
+                            // 新 case 名（= 新 rawValue）
+                            "lighthouse":   "lighthouse",
+                            "lonepath":     "lone_path",
+                            "cafe":         "cafe",
+                            "sunlitleaves": "sunlit_leaves",
+                            "horizon":      "horizon",
+                            "balcony":      "balcony",
+                            "windmillhill": "windmill_hill",
+                            "cherrymirror": "cherry_mirror",
+                            "snowlamp":     "snow_lamp",
+                            // 旧英語 alias（開発時の利便性のため残す）
+                            "sunset":    "lighthouse",
+                            "forest":    "sunlit_leaves",
+                            "stars":     "windmill_hill",
+                            "desert":    "lone_path",
+                            "city":      "horizon",
+                            "sakura":    "cherry_mirror",
+                            "snowycity": "snow_lamp",
+                            "beach":     "cafe",
+                            "urban":     "balcony"
                         ]
                         let raw = map[typeValue.lowercased()] ?? typeValue
                         NotificationCenter.default.post(name: .widgetSetBackground, object: nil, userInfo: ["raw": raw])
