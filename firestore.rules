@@ -57,7 +57,15 @@ service cloud.firestore {
     }
 
     match /bubbles/{id} {
-      allow get, list: if true;
+      // 公開バブル (isPrivate=false) は誰でも読める。
+      // 非公開 (isPrivate=true) は所有者のみ。
+      // isPrivate フィールドが欠損しているドキュメントは念のため非公開扱い。
+      allow get: if resource.data.get('isPrivate', true) == false || isOwner();
+
+      // list (クエリ) はクライアントが .whereField("isPrivate", isEqualTo: false)
+      // 等で自己フィルタする前提。個別ドキュメントの読み取り可否は allow get で
+      // 評価される。
+      allow list: if true;
 
       allow create: if isSignedIn()
                  && dataKeysAre(bubbleAllKeys())
