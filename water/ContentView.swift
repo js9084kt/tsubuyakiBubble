@@ -15477,15 +15477,9 @@ struct BubbleSNSView: View {
         let effectiveBg = bg ?? backgroundType
         let phase = DayPhase.from()
         let base = baseBackgroundName(for: effectiveBg)
-        let raw = effectiveBg.rawValue
-        let legacyBase = (effectiveBg == .lighthouse) ? "海" : raw
         let candidates = [
             "\(base)_\(phaseSuffix(phase))",
-            "\(legacyBase)_\(phaseSuffix(phase))",
-            "\(raw)_\(phaseSuffix(phase))",
-            base,
-            legacyBase,
-            raw
+            base
         ]
         for c in candidates {
             if let img = UIImage(named: c) {
