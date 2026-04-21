@@ -47,6 +47,7 @@ service cloud.firestore {
       return
         (request.resource.data.userId is string) &&
         (request.resource.data.message is string) &&
+        (request.resource.data.message.size() <= 280) &&
         (request.resource.data.x is number) &&
         (request.resource.data.y is number) &&
         (request.resource.data.size is number) &&
