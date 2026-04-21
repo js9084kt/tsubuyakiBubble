@@ -7712,20 +7712,7 @@ struct CustomMenuView: View {
     }
 
     // MARK: - 背景アセット名（ベース/フェーズ別）& 画像解決
-    private func baseBackgroundName(for bg: BackgroundType) -> String {
-        switch bg {
-        case .lighthouse:   return "lighthouse"
-        case .lonePath:     return "lone_path"
-        case .cafe:         return "cafe"
-        case .sunlitLeaves: return "sunlit_leaves"
-        case .horizon:      return "horizon"
-        case .balcony:      return "balcony"
-        case .windmillHill: return "windmill_hill"
-        case .cherryMirror: return "cherry_mirror"
-        case .snowLamp:     return "snow_lamp"
-        }
-    }
-
+    // ベース名（rawValue と同一）は直接 bg.rawValue を使用。
     private func phaseSuffix(_ p: BubbleSNSView.DayPhase) -> String {
         switch p {
         case .morning: return "morning"
@@ -7736,7 +7723,7 @@ struct CustomMenuView: View {
     }
 
     private func phaseImageName(for bg: BackgroundType, phase: BubbleSNSView.DayPhase) -> String {
-        "\(baseBackgroundName(for: bg))_\(phaseSuffix(phase))"
+        "\(bg.rawValue)_\(phaseSuffix(phase))"
     }
 
     /// 指定の背景テーマ×時間帯の画像。無ければベースにフォールバック
@@ -7744,7 +7731,7 @@ struct CustomMenuView: View {
         let name = phaseImageName(for: bg, phase: phase)
         if let ui = UIImage(named: name) {
             return Image(uiImage: ui)
-        } else if let ui = UIImage(named: baseBackgroundName(for: bg)) {
+        } else if let ui = UIImage(named: bg.rawValue) {
             return Image(uiImage: ui)
         } else {
             return Image(systemName: "photo")
@@ -12513,7 +12500,7 @@ struct BubbleSNSView: View {
     }
     /// 選択テーマの「現在の時間帯」の画像名（無ければベースにフォールバック）
     private func backgroundImage(for type: BackgroundType, phase: DayPhase) -> Image {
-        let base = baseBackgroundName(for: type)
+        let base = type.rawValue
         let candidate = "\(base)_\(phaseSuffix(phase))"
         if let ui = UIImage(named: candidate) {
             return Image(uiImage: ui)
@@ -13695,30 +13682,14 @@ struct BubbleSNSView: View {
         }
     }
 
-    // ベース名（テーマ固定）を返す
-    private func baseBackgroundName(for type: BackgroundType) -> String {
-        switch type {
-        case .lighthouse:   return "lighthouse"
-        case .lonePath:     return "lone_path"
-        case .cafe:         return "cafe"
-        case .sunlitLeaves: return "sunlit_leaves"
-        case .horizon:      return "horizon"
-        case .balcony:      return "balcony"
-        case .windmillHill: return "windmill_hill"
-        case .cherryMirror: return "cherry_mirror"
-        case .snowLamp:     return "snow_lamp"
-        }
-    }
-
     // Widget側で言語非依存に識別するための安定キー（= 新 rawValue と同一）
     private func widgetBackgroundCaseName(for type: BackgroundType) -> String {
         return type.rawValue
     }
 
-    // 時間帯（DayPhase）に応じた実画像名を返す：<ベース名>_<suffix>
+    // 時間帯（DayPhase）に応じた実画像名を返す：<rawValue>_<suffix>
     private func backgroundImageName(for type: BackgroundType, phase: DayPhase) -> String {
-        let base = baseBackgroundName(for: type)
-        return "\(base)_\(phase.assetSuffix)"
+        return "\(type.rawValue)_\(phase.assetSuffix)"
     }
     
     // 自分の投稿 + お気に入りした投稿（重複排除）
@@ -15356,8 +15327,7 @@ struct BubbleSNSView: View {
             defaults?.removeObject(forKey: "widget_latestBubble")
             defaults?.removeObject(forKey: "widget_randomBubble")
         }
-        let bgBaseName = baseBackgroundName(for: effectiveBg)
-        defaults?.set(bgBaseName, forKey: "widget_backgroundType")
+        defaults?.set(effectiveBg.rawValue, forKey: "widget_backgroundType")
         defaults?.set(effectiveBg.rawValue, forKey: "widget_backgroundRawType")
         defaults?.set(widgetBackgroundCaseName(for: effectiveBg), forKey: "widget_backgroundCase")
         defaults?.set(shapeRaw, forKey: "widget_shapeType")
@@ -15476,7 +15446,7 @@ struct BubbleSNSView: View {
     private func resolvedWidgetBackgroundImage(for bg: BackgroundType? = nil) -> UIImage {
         let effectiveBg = bg ?? backgroundType
         let phase = DayPhase.from()
-        let base = baseBackgroundName(for: effectiveBg)
+        let base = effectiveBg.rawValue
         let candidates = [
             "\(base)_\(phaseSuffix(phase))",
             base
