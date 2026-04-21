@@ -242,49 +242,9 @@ private func nextPhaseBoundary(after date: Date) -> Date {
 
 private func baseBackgroundName(caseName: String?, rawType: String?, theme: String?) -> String? {
     if let theme, !theme.isEmpty { return theme }
-
-    if let caseName {
-        switch caseName {
-        // 新 case 名（= 新 rawValue / 新アセット prefix）
-        case "lighthouse":    return "lighthouse"
-        case "lonePath":      return "lone_path"
-        case "cafe":          return "cafe"
-        case "sunlitLeaves":  return "sunlit_leaves"
-        case "horizon":       return "horizon"
-        case "balcony":       return "balcony"
-        case "windmillHill":  return "windmill_hill"
-        case "cherryMirror":  return "cherry_mirror"
-        case "snowLamp":      return "snow_lamp"
-        // 旧 case 名（英語）からのマイグレーション
-        case "sunset":    return "lighthouse"
-        case "desert":    return "lone_path"
-        case "beach":     return "cafe"
-        case "forest":    return "sunlit_leaves"
-        case "city":      return "horizon"
-        case "urban":     return "balcony"
-        case "stars":     return "windmill_hill"
-        case "sakura":    return "cherry_mirror"
-        case "snowycity": return "snow_lamp"
-        default: break
-        }
-    }
-
-    // 旧 rawValue / 旧テーマ名からのマイグレーション
-    if let rawType, !rawType.isEmpty {
-        let migration: [String: String] = [
-            // 旧日本語 rawValue / 旧テーマ名
-            "海底": "lighthouse",     "海岸": "lighthouse", "水平線": "lighthouse",
-            "砂漠": "lone_path",      "一本道": "lone_path",
-            "浜辺": "cafe",           "カフェ": "cafe",
-            "森": "sunlit_leaves",    "木漏れ日": "sunlit_leaves",
-            "町": "horizon",          "鳥居": "horizon",
-            "都会": "balcony",        "ベランダ": "balcony",
-            "大空": "windmill_hill",  "風車と丘": "windmill_hill",
-            "桜": "cherry_mirror",    "桜と水鏡": "cherry_mirror",
-            "雪の町": "snow_lamp",    "雪と街灯": "snow_lamp"
-        ]
-        return migration[rawType] ?? rawType
-    }
+    // caseName は本体側の widgetBackgroundCaseName(for:) が返す = BackgroundType.rawValue と同一
+    if let caseName, !caseName.isEmpty { return caseName }
+    if let rawType, !rawType.isEmpty { return rawType }
     return nil
 }
 
