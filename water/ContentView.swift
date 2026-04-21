@@ -16550,18 +16550,16 @@ enum FirestoreService {
         // ★ デバッグ: 投稿時のuserIdを確認（実際にFirestoreに保存される値）
         print("💾 [FirestoreService.addBubble] userId=\(currentUserId), authUID=\(UserManager.shared.authUID ?? "nil"), firebaseUID=\(Auth.auth().currentUser?.uid ?? "nil")")
         #endif
-        var data: [String: Any] = [
+        let data: [String: Any] = [
             "message": bubble.message,
             "x": bubble.position.x,
             "y": bubble.position.y,
             "size": bubble.size,
             "timestamp": Timestamp(date: bubble.timestamp),
             "userId": currentUserId,
-            "tags": bubble.tags
+            "tags": bubble.tags,
+            "isPrivate": bubble.isPrivate
         ]
-        if bubble.isPrivate {
-            data["isPrivate"] = true
-        }
         ref.setData(data) { err in
             if let err = err { completion(.failure(err)) }
             else { completion(.success(ref.documentID)) }
