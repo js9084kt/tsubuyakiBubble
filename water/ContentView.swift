@@ -18691,33 +18691,20 @@ struct BubbleSNSApp: App {
                 }
                 .onOpenURL { url in
 #if DEBUG
-                    // 検証用: water://setbg?type=stars などで背景を切り替える
+                    // 検証用: water://setbg?type=horizon などで背景を切り替える
+                    // （rawValue 直指定 or camelCase 短縮名を許容）
                     if url.host == "setbg",
                        let comps = URLComponents(url: url, resolvingAgainstBaseURL: false),
                        let typeValue = comps.queryItems?.first(where: { $0.name == "type" })?.value {
-                        let map: [String: String] = [
-                            // 新 case 名（= 新 rawValue）
-                            "lighthouse":   "lighthouse",
+                        // camelCase → snake_case rawValue への簡易マップ（打ちやすさのため）
+                        let camelToRaw: [String: String] = [
                             "lonepath":     "lone_path",
-                            "cafe":         "cafe",
                             "sunlitleaves": "sunlit_leaves",
-                            "horizon":      "horizon",
-                            "balcony":      "balcony",
                             "windmillhill": "windmill_hill",
                             "cherrymirror": "cherry_mirror",
-                            "snowlamp":     "snow_lamp",
-                            // 旧英語 alias（開発時の利便性のため残す）
-                            "sunset":    "lighthouse",
-                            "forest":    "sunlit_leaves",
-                            "stars":     "windmill_hill",
-                            "desert":    "lone_path",
-                            "city":      "horizon",
-                            "sakura":    "cherry_mirror",
-                            "snowycity": "snow_lamp",
-                            "beach":     "cafe",
-                            "urban":     "balcony"
+                            "snowlamp":     "snow_lamp"
                         ]
-                        let raw = map[typeValue.lowercased()] ?? typeValue
+                        let raw = camelToRaw[typeValue.lowercased()] ?? typeValue
                         NotificationCenter.default.post(name: .widgetSetBackground, object: nil, userInfo: ["raw": raw])
                         return
                     }
