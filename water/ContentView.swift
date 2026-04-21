@@ -15342,7 +15342,7 @@ struct BubbleSNSView: View {
             colorName: currentMyBubble?.bubbleColorType.rawValue ?? "スカイブルー",
             shapeType: shapeRaw,
             tailLeft: currentMyBubble?.tailLeft ?? true,
-            backgroundTheme: bgBaseName,
+            backgroundTheme: effectiveBg.rawValue,
             backgroundRawType: effectiveBg.rawValue,
             backgroundCase: widgetBackgroundCaseName(for: effectiveBg),
             refreshToken: refreshToken,
