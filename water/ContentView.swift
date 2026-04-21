@@ -2473,47 +2473,6 @@ enum BackgroundType: String, CaseIterable, Identifiable {
 }
 
 extension BackgroundType {
-    /// 旧 rawValue / 旧テーマ名 / 旧 enum case 名（英語）を新 case に対応付ける。
-    /// 既存ユーザーの UserDefaults 保存値と、ウィジェット側の stable key 両方のマイグレーションに使う。
-    static let legacyRawValueMap: [String: BackgroundType] = [
-        // 旧 enum case 名 (英語・stable key)
-        "sunset":    .lighthouse,
-        "desert":    .lonePath,
-        "beach":     .cafe,
-        "forest":    .sunlitLeaves,
-        "city":      .horizon,
-        "urban":     .balcony,
-        "stars":     .windmillHill,
-        "sakura":    .cherryMirror,
-        "snowycity": .snowLamp,
-
-        // 旧 rawValue / 旧テーマ名（日本語）
-        "海岸":     .lighthouse,
-        "海底":     .lighthouse,
-        "水平線":   .lighthouse,   // 旧「水平線」背景は新「灯台と海」に一致
-        "砂漠":     .lonePath,
-        "一本道":   .lonePath,
-        "浜辺":     .cafe,
-        "カフェ":   .cafe,
-        "森":       .sunlitLeaves,
-        "木漏れ日": .sunlitLeaves,
-        "町":       .horizon,       // 旧「鳥居」表示名が「水平線」になり、新 case は .horizon
-        "鳥居":     .horizon,
-        "都会":     .balcony,
-        "ベランダ": .balcony,
-        "大空":     .windmillHill,
-        "風車と丘": .windmillHill,
-        "桜":       .cherryMirror,
-        "桜と水鏡": .cherryMirror,
-        "雪の町":   .snowLamp,
-        "雪と街灯": .snowLamp
-    ]
-
-    static func migrated(from raw: String?) -> BackgroundType? {
-        guard let raw else { return nil }
-        return BackgroundType(rawValue: raw) ?? legacyRawValueMap[raw]
-    }
-
     var bgmFileName: String? {
         switch self {
         case .lighthouse:   return "bgm_lighthouse"
@@ -13328,11 +13287,12 @@ struct BubbleSNSView: View {
                     let single: BubbleColor = ud.enumValue(forKey: DefaultsKey.bubbleColor, default: .pastelBlue)
                     selectedBubbleColors = [single]
                 }
-                if let migrated = BackgroundType.migrated(from: ud.string(forKey: DefaultsKey.background)) {
-                    backgroundType = migrated
-                    ud.set(migrated.rawValue, forKey: DefaultsKey.background)
+                if let raw = ud.string(forKey: DefaultsKey.background),
+                   let saved = BackgroundType(rawValue: raw) {
+                    backgroundType = saved
                 } else {
                     backgroundType = .horizon
+                    ud.set(BackgroundType.horizon.rawValue, forKey: DefaultsKey.background)
                 }
                 appendWidgetDebugLog("onAppear loaded background=\(backgroundType.rawValue) stored=\(ud.string(forKey: DefaultsKey.background) ?? "nil")")
                 // ★ 朝フェーズかつ今日未抽選ならランダム再抽選
@@ -13627,7 +13587,7 @@ struct BubbleSNSView: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: .widgetSetBackground)) { note in
                 guard let raw = note.userInfo?["raw"] as? String,
-                      let newBg = BackgroundType.migrated(from: raw) else { return }
+                      let newBg = BackgroundType(rawValue: raw) else { return }
                 backgroundType = newBg
                 UserDefaults.standard.setEnum(newBg, forKey: DefaultsKey.background)
                 updateWidgetData(forcedBackground: newBg)
