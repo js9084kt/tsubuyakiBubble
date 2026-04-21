@@ -4642,7 +4642,9 @@ private struct StatusDashboard: View {
         .onAppear {
             let my = bubbles.filter { $0.isMine }.count
             let liked = likedDocIds.count
+            #if DEBUG
             print("🐛 [Dash] onAppear  uid=\(UserManager.shared.userId)  myPostCount=\(my)  givenLikesCount=\(liked)  total=\(bubbles.count)")
+            #endif
         }
     }
 }
@@ -9021,7 +9023,9 @@ struct SettingsMenuView: View {
         .onAppear {
             let my = bubbles.filter { $0.isMine }.count
             let liked = likedDocIds.count
+            #if DEBUG
             print("🐛 [Settings] onAppear  uid=\(UserManager.shared.userId)  myPostCount=\(my)  givenLikesCount=\(liked)  total=\(bubbles.count)")
+            #endif
         }
         
         .onAppear {
@@ -16542,8 +16546,10 @@ enum FirestoreService {
     static func addBubble(_ bubble: Bubble, completion: @escaping (Result<String, Error>) -> Void) {
         let ref = db.collection("bubbles").document()
         let currentUserId = UserManager.shared.userId
+        #if DEBUG
         // ★ デバッグ: 投稿時のuserIdを確認（実際にFirestoreに保存される値）
         print("💾 [FirestoreService.addBubble] userId=\(currentUserId), authUID=\(UserManager.shared.authUID ?? "nil"), firebaseUID=\(Auth.auth().currentUser?.uid ?? "nil")")
+        #endif
         var data: [String: Any] = [
             "message": bubble.message,
             "x": bubble.position.x,
@@ -18553,8 +18559,10 @@ private func saveBubbleToFirestore(_ bubble: Bubble, completion: ((String) -> Vo
     let db = Firestore.firestore()
     let ref = db.collection("bubbles").document()
     let currentUserId = UserManager.shared.userId
+    #if DEBUG
     // ★ デバッグ: 投稿時のuserIdを確認
     print("💾 [投稿保存] userId=\(currentUserId), authUID=\(UserManager.shared.authUID ?? "nil"), firebaseUID=\(Auth.auth().currentUser?.uid ?? "nil")")
+    #endif
     let doc: [String: Any] = [
         "message": bubble.message,
         "x": bubble.position.x,
