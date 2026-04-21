@@ -11653,6 +11653,11 @@ struct BubbleSNSView: View {
     // ==== State ====
     @State private var bubbles: [Bubble] = []          // タイムライン（自分+他人すべて）
     @State private var initialBubblesLoaded = false    // 初回ロード完了フラグ
+
+    // 他人バブルのリアルタイム取り込み用
+    @State private var otherBubblesListener: ListenerRegistration? = nil
+    @State private var otherBubblesPool: [QueryDocumentSnapshot] = []
+    @State private var hasReceivedInitialOthersSnapshot = false
     @State private var bubblesReady = false             // 全バブル配置完了まで非表示
     @State private var appOpacity: Double = 0           // 起動時はバブルをフェードイン表示
     @AppStorage(DefaultsKey.maxBubbleCount) private var maxBubbleCount: Int = 7
@@ -15005,74 +15010,120 @@ struct BubbleSNSView: View {
         }
     }
 
+    /// 他人バブルの取得口。初回は listener を起動し、最初の snapshot で画面を
+    /// 初期化する。2 回目以降の snapshot（= 他ユーザーが新規投稿した瞬間など）
+    /// は tryAppendIncomingBubble で自動追加する。
+    /// 既にロード済みの状態で呼ばれた場合は不足分の補充だけ行う。
     private func listenForNewBubbles(forceRebuild: Bool = false) {
-        // 初回ロード済みなら上書きせず、不足分だけ fillOneFromRecentOthers で補充
         if initialBubblesLoaded && !forceRebuild {
             refillChained(remaining: max(0, maxBubbleCount - bubbles.count))
             return
         }
 
+        if forceRebuild {
+            hasReceivedInitialOthersSnapshot = false
+        }
+
+        if otherBubblesListener == nil {
+            startOtherBubblesListener()
+        }
+        // listener の初回 snapshot で bootstrapOtherBubblesFromPool() が走る。
+    }
+
+    /// Firestore への snapshot listener を起動。
+    private func startOtherBubblesListener() {
+        otherBubblesListener?.remove()
+        otherBubblesListener = recentOtherPostsQuery().addSnapshotListener { snapshot, error in
+            if let error = error {
+                print("other bubbles listener error:", error)
+                return
+            }
+            guard let snapshot = snapshot else { return }
+
+            let isInitial = !self.hasReceivedInitialOthersSnapshot
+            self.hasReceivedInitialOthersSnapshot = true
+            self.otherBubblesPool = snapshot.documents
+
+            if isInitial {
+                self.bootstrapOtherBubblesFromPool()
+            } else {
+                // 2 回目以降 = サーバ側で何かが変わった。追加分だけを画面に反映。
+                for change in snapshot.documentChanges where change.type == .added {
+                    self.tryAppendIncomingBubble(from: change.document)
+                }
+            }
+        }
+    }
+
+    /// listener の最初の snapshot を受けた時に画面を一括で埋める。
+    /// 従来の「recent → older にフォールバック」の挙動はここで再現する。
+    private func bootstrapOtherBubblesFromPool() {
         var fetched: [Bubble] = []
         var excluding = Set(bubbles.compactMap { $0.docId })
         if let last = lastPoppedDocId {
             excluding.insert(last)
         }
-
-        // 他人バブルは常に maxBubbleCount まで取得しておく。
-        // 実際の表示数は visibleBubbles 側で maxBubbleCount に厳密制御する。
         let targetCount = maxBubbleCount
 
-        recentOtherPostsQuery().getDocuments { snapshot, error in
-            if let error = error {
-                print("recent query error:", error)
-                return
+        let docs = prioritizedDocsByPreferredLanguage(otherBubblesPool)
+        for doc in docs {
+            if let b = candidateBubble(from: doc, current: fetched, excluding: excluding) {
+                if profanityFilterEnabled && containsBannedWord(in: b.message) { continue }
+                excluding.insert(doc.documentID)
+                fetched.append(b)
+                if fetched.count >= targetCount { break }
             }
+        }
 
-            let docs = prioritizedDocsByPreferredLanguage(snapshot?.documents ?? [])
-            for doc in docs {
-                if let b = candidateBubble(from: doc, current: fetched, excluding: excluding) {
-                    if profanityFilterEnabled && containsBannedWord(in: b.message) {
-                        continue
-                    }
-
-                    excluding.insert(doc.documentID)
-                    fetched.append(b)
-                    if fetched.count >= targetCount {
-                        break
+        // recent プールで足りなければ older でバックフィル
+        if fetched.count < targetCount {
+            olderOtherPostsQuery().getDocuments { snap2, err2 in
+                if let err2 = err2 {
+                    print("older query error:", err2)
+                }
+                let docs2 = prioritizedDocsByPreferredLanguage(snap2?.documents ?? [])
+                for doc in docs2 {
+                    if let b = candidateBubble(from: doc, current: fetched, excluding: excluding) {
+                        if profanityFilterEnabled && containsBannedWord(in: b.message) { continue }
+                        excluding.insert(doc.documentID)
+                        fetched.append(b)
+                        if fetched.count >= targetCount { break }
                     }
                 }
-            }
 
-            // 足りなければバックフィル
-            if fetched.count < targetCount {
-                olderOtherPostsQuery().getDocuments { snap2, err2 in
-                    if let err2 = err2 {
-                        print("older query error:", err2)
-                    }
-                    let docs2 = prioritizedDocsByPreferredLanguage(snap2?.documents ?? [])
-                    for doc in docs2 {
-                        if let b = candidateBubble(from: doc, current: fetched, excluding: excluding) {
-                            if profanityFilterEnabled && containsBannedWord(in: b.message) {
-                                continue
-                            }
-
-                            excluding.insert(doc.documentID)
-                            fetched.append(b)
-                            if fetched.count >= targetCount {
-                                break
-                            }
-                        }
-                    }
-
-                    DispatchQueue.main.async {
-                        self.mergeOtherBubbles(fetched)
-                    }
-                }
-            } else {
                 DispatchQueue.main.async {
                     self.mergeOtherBubbles(fetched)
                 }
             }
+        } else {
+            DispatchQueue.main.async {
+                self.mergeOtherBubbles(fetched)
+            }
+        }
+    }
+
+    /// listener から届いた新規ドキュメントを画面に積む（枠が空いていれば）。
+    private func tryAppendIncomingBubble(from doc: QueryDocumentSnapshot) {
+        // 既に表示中
+        if bubbles.contains(where: { $0.docId == doc.documentID }) { return }
+
+        // 空き枠確認
+        let mineCount = bubbles.filter(\.isMine).count
+        let othersSlot = max(maxBubbleCount - mineCount, 0)
+        let currentOthersCount = bubbles.filter { !$0.isMine }.count
+        guard currentOthersCount < othersSlot else { return }
+
+        var excluding = Set(bubbles.compactMap { $0.docId })
+        if let last = lastPoppedDocId {
+            excluding.insert(last)
+        }
+
+        guard let b = candidateBubble(from: doc, current: bubbles, excluding: excluding) else { return }
+        if profanityFilterEnabled && containsBannedWord(in: b.message) { return }
+
+        DispatchQueue.main.async {
+            self.startBubbleFadeIn(for: b.id)
+            self.bubbles.append(b)
         }
     }
 
@@ -15978,51 +16029,44 @@ struct BubbleSNSView: View {
             excluding.insert(last)
         }
 
-        // NGワードをフィルタリングしつつ1件補充
-        func tryPick(from query: Query, then: @escaping (Bool) -> Void) {
-            query.getDocuments { snapshot, error in
-                if let error = error {
-                    print("refill error:", error)
-                    onAdded?(nil)
-                    then(false)
-                    return
-                }
+        // まず listener が保持しているプールから 1 件選ぶ（未読優先）。
+        let sortedPool = prioritizedDocsByPreferredLanguage(otherBubblesPool)
+        for doc in sortedPool {
+            guard let b = candidateBubble(from: doc, current: bubbles, excluding: excluding) else { continue }
+            if profanityFilterEnabled && containsBannedWord(in: b.message) { continue }
 
-                let docs = prioritizedDocsByPreferredLanguage(snapshot?.documents ?? [])
-
-                for doc in docs {
-                    guard let b = candidateBubble(from: doc, current: bubbles, excluding: excluding) else { continue }
-
-                    // NGワードチェック
-                    if profanityFilterEnabled && containsBannedWord(in: b.message) {
-                        continue
-                    }
-
-                    excluding.insert(doc.documentID)
-                    DispatchQueue.main.async {
-                        // 常にフェードインで出現させる
-                        self.startBubbleFadeIn(for: b.id)
-                        self.bubbles.append(b)
-                        onAdded?(b)
-                        then(true)
-                    }
-                    return
-                }
-
-                // 条件に合うものが見つからなかった
-                then(false)
+            excluding.insert(doc.documentID)
+            DispatchQueue.main.async {
+                self.startBubbleFadeIn(for: b.id)
+                self.bubbles.append(b)
+                onAdded?(b)
             }
+            return
         }
 
-        // recent → older を試す
-        tryPick(from: recentOtherPostsQuery()) { ok in
-            if !ok {
-                tryPick(from: olderOtherPostsQuery()) { okOlder in
-                    if !okOlder {
-                        onAdded?(nil)
-                    }
-                }
+        // プールから取れなかった場合は older(3 日より前) にフォールバック。
+        olderOtherPostsQuery().getDocuments { snapshot, error in
+            if let error = error {
+                print("refill error:", error)
+                onAdded?(nil)
+                return
             }
+
+            let docs = prioritizedDocsByPreferredLanguage(snapshot?.documents ?? [])
+            for doc in docs {
+                guard let b = candidateBubble(from: doc, current: bubbles, excluding: excluding) else { continue }
+                if profanityFilterEnabled && containsBannedWord(in: b.message) { continue }
+
+                excluding.insert(doc.documentID)
+                DispatchQueue.main.async {
+                    self.startBubbleFadeIn(for: b.id)
+                    self.bubbles.append(b)
+                    onAdded?(b)
+                }
+                return
+            }
+
+            onAdded?(nil)
         }
     }
 
