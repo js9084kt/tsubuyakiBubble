@@ -204,6 +204,25 @@ enum AnalyticsService {
         log("paywall_viewed", parameters: ["source": source])
     }
 
+    /// SwiftUI の View が表示されたタイミングで記録する画面表示イベント。
+    /// Firebase Analytics 標準の screen_view を、パラメータ形式を合わせて発火。
+    static func screenView(_ name: String, params extra: [String: Any] = [:]) {
+        var params: [String: Any] = [
+            AnalyticsParameterScreenName: name,
+            AnalyticsParameterScreenClass: name
+        ]
+        for (k, v) in extra { params[k] = v }
+        log(AnalyticsEventScreenView, parameters: params)
+    }
+
+    /// 背景テーマ変更（手動選択・ランダムボタン・ウィジェット由来など）
+    static func backgroundChanged(to rawValue: String, source: String) {
+        log("background_changed", parameters: [
+            "background": rawValue,
+            "source": source   // "manual", "random_button", "daily_random", "widget_url"
+        ])
+    }
+
     private static func lengthBucket(_ length: Int) -> String {
         switch length {
         case 0..<20: return "0_19"
@@ -212,6 +231,14 @@ enum AnalyticsService {
         case 100..<150: return "100_149"
         default: return "150_plus"
         }
+    }
+}
+
+/// 画面表示イベントを `.onAppear` で記録する View 修飾子。
+/// 使い方: `SomeView().trackScreen("settings")`
+extension View {
+    func trackScreen(_ name: String, params: [String: Any] = [:]) -> some View {
+        self.onAppear { AnalyticsService.screenView(name, params: params) }
     }
 }
 
@@ -813,6 +840,7 @@ struct LockScreenView: View {
         // 出た瞬間に閉じる（前画面がキーボード出していても消える）
         .onAppear {
             UIApplication.shared.hideKeyboard()
+            AnalyticsService.screenView("lock_screen")
         }
         // 「キーボードが出そうになったら即消す」バリア
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
@@ -876,8 +904,9 @@ struct PasscodeSetupView: View {
             }
             .padding()
             .navigationTitle(L.passcodeSetup)
-            
+
         }
+        .trackScreen("passcode_setup")
     }
 
     private func onNext() {
@@ -4039,6 +4068,7 @@ private struct EditBubbleSheet: View {
         .onAppear {
             committedEditorText = text
             isAddingTag = !selectedTags.isEmpty
+            AnalyticsService.screenView("edit_bubble_sheet")
         }
     }
 
@@ -5150,6 +5180,7 @@ struct DiaryOverlayView: View {
 
     var body: some View {
         AnyView(diaryReactiveLayer)
+        .trackScreen("diary")
         // === カレンダーポップアップ ===
         .overlay {
             if showCalendarPopup {
@@ -7587,6 +7618,7 @@ struct CustomMenuView: View {
                                                     } else {
                                                         isRandomBackground = false
                                                         clickSpring { backgroundType = bg }
+                                                        AnalyticsService.backgroundChanged(to: bg.rawValue, source: "manual")
                                                     }
                                                 }
                                             }
@@ -7601,6 +7633,7 @@ struct CustomMenuView: View {
                                                             isRandomBackground = true
                                                             let random = BackgroundType.allCases.randomElement() ?? .lighthouse
                                                             backgroundType = random
+                                                            AnalyticsService.backgroundChanged(to: random.rawValue, source: "random_button")
                                                         }
                                                     }
                                                 }) {
@@ -9049,8 +9082,10 @@ struct SettingsMenuView: View {
 
             BGMManager.shared.setMuted(isBGMMuted)
             BGMManager.shared.volume = bgmVolume
+
+            AnalyticsService.screenView("settings")
         }
-        
+
         // パスコード設定
         .sheet(isPresented: $showPasscodeSetup) { PasscodeSetupView() }
         // 全削除アラート
@@ -12585,6 +12620,7 @@ struct BubbleSNSView: View {
         if isRandomBackground && premiumStatus.isPremium {
             let newBg = BackgroundType.allCases.randomElement() ?? .lighthouse
             backgroundType = newBg
+            AnalyticsService.backgroundChanged(to: newBg.rawValue, source: "daily_random")
         }
     }
 
@@ -13321,6 +13357,9 @@ struct BubbleSNSView: View {
                 // データ監視・初期ロード
                 listenForNewBubbles()
                 fetchMyBubbles()
+                AnalyticsService.screenView("main_timeline", params: [
+                    "background": backgroundType.rawValue
+                ])
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
                     startLikedListener()
                     startBlockedListener()
@@ -13592,6 +13631,7 @@ struct BubbleSNSView: View {
                 backgroundType = newBg
                 UserDefaults.standard.setEnum(newBg, forKey: DefaultsKey.background)
                 updateWidgetData(forcedBackground: newBg)
+                AnalyticsService.backgroundChanged(to: newBg.rawValue, source: "widget_url")
             }
         // バブルoverlay用：通報シート
         .sheet(isPresented: $overlayShowReportSheet) {
@@ -18231,6 +18271,7 @@ struct PaywallViewWithTerms: View {
             withAnimation(.easeOut(duration: 0.5).delay(0.1)) { heroAppear = true }
             withAnimation(.easeOut(duration: 0.5).delay(0.25)) { cardsAppear = true }
             withAnimation(.easeOut(duration: 0.5).delay(0.4)) { buttonsAppear = true }
+            AnalyticsService.screenView("paywall")
         }
     }
 
