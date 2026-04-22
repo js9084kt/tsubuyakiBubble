@@ -11782,12 +11782,17 @@ struct BubbleSNSView: View {
 
     // 高密度時はサイズ/間隔を自動で詰めて、設定個数を満たしやすくする
     private var effectiveBubbleSizeRange: ClosedRange<CGFloat> {
+        let base: ClosedRange<CGFloat>
         switch maxBubbleCount {
-        case 10...: return 40...64
-        case 9:     return 44...70
-        case 8:     return 48...78
-        default:    return 52...86
+        case 10...: base = 40...64
+        case 9:     base = 44...70
+        case 8:     base = 48...78
+        default:    base = 52...86
         }
+        // 小画面（iPhone SE 系など Height ≤ 700pt）では可動域が縮むため、
+        // バブル径を約 20% 縮めて placeWithoutOverlap の失敗率を下げる
+        let shrinkFactor: CGFloat = viewSize.height <= 700 ? 0.80 : 1.0
+        return (base.lowerBound * shrinkFactor)...(base.upperBound * shrinkFactor)
     }
 
     private var effectiveOverlapGap: CGFloat {
