@@ -11448,8 +11448,16 @@ private struct TagDropDelegate: DropDelegate {
 // MARK: - AdMob Banner View
 
 struct AdBannerView: UIViewRepresentable {
+    /// 画面幅に合わせた adaptive banner を表示。未指定時は UIScreen から取得。
+    let width: CGFloat
+
+    init(width: CGFloat = UIScreen.main.bounds.width) {
+        self.width = width
+    }
+
     func makeUIView(context: Context) -> BannerView {
-        let banner = BannerView(adSize: AdSizeBanner)
+        let adSize = currentOrientationAnchoredAdaptiveBanner(width: width)
+        let banner = BannerView(adSize: adSize)
         banner.adUnitID = "ca-app-pub-3940256099942544/2934735716"
         banner.backgroundColor = .clear
         banner.isOpaque = false
@@ -13173,15 +13181,17 @@ struct BubbleSNSView: View {
                     diaryOverlayLayer
                 }
 
-                // バナー広告（画面下部・中央）
+                // バナー広告（画面下部・adaptive）
+                // 設定・投稿・メニュー・オーバーレイ・日記・プレミアム時は非表示
                 if !showSettings && !showInput && !showMenu && !showOverlay && !showDiaryOverlay && !premiumStatus.isPremium {
                     VStack {
                         Spacer()
-                        //AdBannerView()
-                            .frame(width: 320, height: 50)
-                            .clipped()
+                        GeometryReader { geo in
+                            AdBannerView(width: geo.size.width)
+                                .frame(width: geo.size.width, height: 60)
+                        }
+                        .frame(height: 60)
                     }
-                    .padding(.bottom, 16)
                 }
             }
             .opacity(launchSplashContentOpacity)
