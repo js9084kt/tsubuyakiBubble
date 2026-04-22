@@ -15990,6 +15990,9 @@ struct BubbleSNSView: View {
         else { return nil }
 
         let tryCount = 28
+        // 前回配置と近い位置が選ばれた場合の予備（位置違いが見つからなくても最後は返す）
+        var fallbackPlaced: Bubble? = nil
+
         for _ in 0..<tryCount {
             let size = CGFloat.random(in: effectiveBubbleSizeRange)
             let pos  = makePosition(size: size)
@@ -16000,16 +16003,27 @@ struct BubbleSNSView: View {
             guard let placed = placeWithoutOverlap(b, against: current) else { continue }
             b = placed
 
+            // 前回の配置と近ければ別候補を試す（ただし見つからなくても諦めない）
             if let last = lastLayoutByDocId[b.docId ?? ""] {
                 let dist = hypot(last.pos.x - b.basePosition.x, last.pos.y - b.basePosition.y)
                 let sizeDiff = abs(last.size - b.size)
                 let minDist: CGFloat = max(24, b.size * 0.35)
                 let minSize: CGFloat = 10
                 if dist < minDist || sizeDiff < minSize {
+                    if fallbackPlaced == nil { fallbackPlaced = b }
                     continue
                 }
             }
 
+            lastLayoutByDocId[b.docId ?? ""] = (b.basePosition, b.size)
+            return b
+        }
+
+        // 28 回試しても前回と十分離れた位置が見つからなかった場合も、
+        // placeWithoutOverlap は通った位置は採用する。ここで nil を返すと
+        // 呼び出し側 (candidateBubble → fillOneFromRecentOthers) で候補扱いから
+        // 外れ、タイムラインが「popした bubble を復元」するループに入ってしまうため。
+        if let b = fallbackPlaced {
             lastLayoutByDocId[b.docId ?? ""] = (b.basePosition, b.size)
             return b
         }
