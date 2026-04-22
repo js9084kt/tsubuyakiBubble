@@ -11011,15 +11011,44 @@ struct PostInputSheet: View {
     private let maxTagChars = 20
     private var isSE3: Bool { UIScreen.main.nativeBounds.height <= 1334 }
 
-    /// 直近の使用頻度順にソートしたタグ一覧
+    /// 新規作成タグを「先頭ブースト」する時間窓（10 分）。この時間内に作った
+    /// タグは使用頻度 0 でも先頭近くに置き、作ったばかりのタグを見つけやすくする。
+    private static let recentlyCreatedBoostWindow: TimeInterval = 10 * 60
+
+    /// 直近の使用頻度順にソートしたタグ一覧。
+    /// 並び順: 直近作成（10 分以内・新しい順）→ 使用頻度順 → ライブラリ残り
     private var sortedTagsForInput: [String] {
         let librarySet = Set(tagStore.library)
         let hidden = tagStore.hiddenInPostInput
-        // 頻度順リストにあるライブラリタグを先に
-        var result = recentTagOrder.filter { librarySet.contains($0) }
-        // 頻度順リストにないライブラリタグを末尾に追加
-        let usedSet = Set(result)
-        result.append(contentsOf: tagStore.library.filter { !usedSet.contains($0) })
+        let now = Date()
+
+        // 1) 直近 10 分以内に作成（または再追加）されたタグ。新しい順。
+        let recentlyCreated: [String] = tagStore.library
+            .filter { tag in
+                guard let ts = tagStore.tagTimestamps[tag] else { return false }
+                return now.timeIntervalSince(ts) < Self.recentlyCreatedBoostWindow
+            }
+            .sorted { a, b in
+                let ta = tagStore.tagTimestamps[a] ?? .distantPast
+                let tb = tagStore.tagTimestamps[b] ?? .distantPast
+                return ta > tb
+            }
+
+        var result = recentlyCreated
+        var used = Set(recentlyCreated)
+
+        // 2) 頻度順リストのうちまだ入っていないもの
+        for tag in recentTagOrder where librarySet.contains(tag) && !used.contains(tag) {
+            result.append(tag)
+            used.insert(tag)
+        }
+
+        // 3) 頻度順リストに無いライブラリタグ（使用実績なしの古いタグ）
+        for tag in tagStore.library where !used.contains(tag) {
+            result.append(tag)
+            used.insert(tag)
+        }
+
         // 投稿画面でだけ非表示にしたタグは除外（記憶画面のライブラリには残ったまま）
         return result.filter { !hidden.contains($0) }
     }
