@@ -1148,7 +1148,7 @@ enum L {
     static var retry: String { t(ja: "再試行", en: "Retry", [.zhHans: "重试", .zhHant: "重試", .ko: "다시 시도", .es: "Reintentar", .fr: "Réessayer", .de: "Erneut versuchen", .ptBR: "Tentar novamente", .it: "Riprova", .th: "ลองอีกครั้ง", .id: "Coba lagi", .vi: "Thử lại"]) }
     static var postFailedTitle: String { t(ja: "投稿できませんでした", en: "Post failed", [.zhHans: "发布失败", .zhHant: "發布失敗", .ko: "게시에 실패했어요", .es: "No se pudo publicar", .fr: "Échec de la publication", .de: "Senden fehlgeschlagen", .ptBR: "Falha ao publicar", .it: "Pubblicazione non riuscita", .th: "โพสต์ไม่สำเร็จ", .id: "Gagal memposting", .vi: "Đăng thất bại"]) }
     static var postFailedMessage: String { t(ja: "通信できませんでした。しばらくしてもう一度お試しください。", en: "Check your connection and try again.", [.zhHans: "请检查网络后重试。", .zhHant: "請檢查網路後再試。", .ko: "연결을 확인하고 다시 시도해 주세요.", .es: "Comprueba tu conexión e inténtalo de nuevo.", .fr: "Vérifie ta connexion et réessaie.", .de: "Verbindung prüfen und erneut versuchen.", .ptBR: "Verifique sua conexão e tente novamente.", .it: "Controlla la connessione e riprova.", .th: "ตรวจสอบการเชื่อมต่อและลองอีกครั้ง", .id: "Periksa koneksi dan coba lagi.", .vi: "Kiểm tra kết nối và thử lại."]) }
-    static var deleteAccountButton: String { t(ja: "アカウントを削除", en: "Delete Account", [.zhHans: "删除账户", .zhHant: "刪除帳戶", .ko: "계정 삭제", .es: "Eliminar cuenta", .fr: "Supprimer le compte", .de: "Konto löschen", .ptBR: "Excluir conta", .it: "Elimina account", .th: "ลบบัญชี", .id: "Hapus akun", .vi: "Xóa tài khoản"]) }
+    static var deleteAccountButton: String { t(ja: "アカウントとデータを削除", en: "Delete Account & Data", [.zhHans: "删除账户与数据", .zhHant: "刪除帳戶與資料", .ko: "계정과 데이터를 삭제", .es: "Eliminar cuenta y datos", .fr: "Supprimer le compte et les données", .de: "Konto und Daten löschen", .ptBR: "Excluir conta e dados", .it: "Elimina account e dati", .th: "ลบบัญชีและข้อมูล", .id: "Hapus akun dan data", .vi: "Xóa tài khoản và dữ liệu"]) }
     static var deleteAccountConfirmTitle: String { t(ja: "アカウントを削除しますか？", en: "Delete account?", [.zhHans: "要删除账户吗？", .zhHant: "要刪除帳戶嗎？", .ko: "계정을 삭제하시겠습니까?", .es: "¿Eliminar cuenta?", .fr: "Supprimer le compte ?", .de: "Konto löschen?", .ptBR: "Excluir conta?", .it: "Eliminare l'account?", .th: "ลบบัญชีหรือไม่?", .id: "Hapus akun?", .vi: "Xóa tài khoản?"]) }
     static var deleteAccountConfirmMessage: String { t(ja: "この操作は取り消せません。投稿したバブル、お気に入り、タグがすべて削除されます。サブスク購入状態はApple ID側に残るので再購入は不要です。", en: "This cannot be undone. All your bubbles, favorites, and tags will be deleted. Your subscription remains on your Apple ID and can be restored.", [.zhHans: "此操作不可撤销。你的所有泡泡、收藏和标签将被删除。订阅状态保留在 Apple ID 中，可恢复。", .zhHant: "此操作無法復原。你所有的泡泡、收藏與標籤將被刪除。訂閱狀態會保留在 Apple ID 中，可還原。", .ko: "되돌릴 수 없어요. 모든 버블, 즐겨찾기, 태그가 삭제됩니다. 구독은 Apple ID에 남아 복원할 수 있어요.", .es: "No se puede deshacer. Se eliminarán todas las burbujas, favoritos y etiquetas. La suscripción permanece en tu Apple ID y puede restaurarse.", .fr: "Action irréversible. Toutes tes bulles, favoris et tags seront supprimés. L'abonnement reste lié à ton Apple ID et peut être restauré.", .de: "Nicht rückgängig zu machen. Alle Blasen, Favoriten und Tags werden gelöscht. Das Abo bleibt bei deiner Apple ID und kann wiederhergestellt werden.", .ptBR: "Não pode ser desfeito. Todas as bolhas, favoritos e tags serão excluídos. A assinatura permanece no seu Apple ID e pode ser restaurada.", .it: "Non reversibile. Bolle, preferiti e tag saranno eliminati. L'abbonamento resta sul tuo Apple ID e può essere ripristinato.", .th: "ไม่สามารถย้อนกลับได้ บับเบิล รายการโปรด และแท็กทั้งหมดจะถูกลบ การสมัครสมาชิกยังอยู่ใน Apple ID และสามารถคืนสภาพได้", .id: "Tidak dapat dibatalkan. Semua gelembung, favorit, dan tag akan dihapus. Langganan tetap di Apple ID dan dapat dipulihkan.", .vi: "Không thể hoàn tác. Tất cả bong bóng, yêu thích và thẻ sẽ bị xóa. Đăng ký vẫn còn trên Apple ID và có thể được khôi phục."]) }
     static var deleteAccountDeleting: String { t(ja: "削除中...", en: "Deleting...", [.zhHans: "删除中...", .zhHant: "刪除中...", .ko: "삭제 중...", .es: "Eliminando...", .fr: "Suppression...", .de: "Wird gelöscht...", .ptBR: "Excluindo...", .it: "Eliminazione...", .th: "กำลังลบ...", .id: "Menghapus...", .vi: "Đang xóa..."]) }
@@ -8535,13 +8535,10 @@ struct SettingsMenuView: View {
     @ObservedObject private var appLock = AppLockManager.shared
 
     // リセット
-    @State private var showPurgeConfirm = false
     @State private var showDeleteAccountConfirm = false
     @State private var isDeletingAccount = false
     @State private var showDeleteAccountDone = false
     @State private var showDeleteAccountFailed = false
-    @State private var isPurging = false
-    @State private var purgeError: String? = nil
 
     // アカウント/引き継ぎ
     @StateObject private var authState = AuthState.shared
@@ -8968,41 +8965,13 @@ struct SettingsMenuView: View {
                                 // ===== データ =====
                                 MajorHeader(title: L.data)
 
-                                // データ管理（全リセット）
+                                // データ管理（アカウントとデータを削除）
                                 ExpandableSection(
                                     icon: "trash",
                                     title: L.dataManagement,
                                     subtitle: L.dataManagementSubtitle,
                                     isExpanded: $exDataManage
                                 ) {
-                                    HStack {
-                                        Spacer()
-                                        Button {
-                                            SFXManager.shared.playMenuClick()
-                                            showPurgeConfirm = true
-                                        } label: {
-                                            HStack(spacing: 8) {
-                                                Image(systemName: "repeat")
-                                                Text(L.resetDiary)
-                                            }
-                                            .padding(.vertical, 10)
-                                            .padding(.horizontal, 20)
-                                            .background(Color.white)
-                                            .foregroundColor(.black)
-                                            .cornerRadius(12)
-                                        }
-                                        .buttonStyle(.plain)
-                                        Spacer()
-                                    }
-
-                                    Text(L.resetDiaryNote)
-                                        .font(AppFont.note)
-                                        .foregroundStyle(.white.opacity(0.8))
-
-                                    // アカウント削除ボタン（App Store 審査要件 5.1.1(v) 対応）
-                                    Divider()
-                                        .background(Color.white.opacity(0.1))
-                                        .padding(.vertical, 8)
                                     HStack {
                                         Spacer()
                                         Button {
@@ -9172,13 +9141,6 @@ struct SettingsMenuView: View {
 
         // パスコード設定
         .sheet(isPresented: $showPasscodeSetup) { PasscodeSetupView() }
-        // 全削除アラート
-        .alert(L.deleteConfirm, isPresented: $showPurgeConfirm) {
-            Button(L.cancel, role: .cancel) { }
-            Button(L.delete, role: .destructive) { purgeAll() }
-        } message: {
-            Text(L.deleteConfirmMessage)
-        }
         // アカウント削除: 確認 → 実行 → 結果
         .alert(L.deleteAccountConfirmTitle, isPresented: $showDeleteAccountConfirm) {
             Button(L.cancel, role: .cancel) { }
@@ -9218,12 +9180,6 @@ struct SettingsMenuView: View {
                 .transition(.opacity)
             }
         }
-        .alert(L.deleteFailed,
-               isPresented: Binding(get: { purgeError != nil }, set: { _ in purgeError = nil })) {
-            Button(L.ok, role: .cancel) { }
-        } message: {
-            Text(purgeError ?? "")
-        }
         .compositingGroup()
         .transition(.opacity)
     }
@@ -9247,29 +9203,6 @@ struct SettingsMenuView: View {
                         "where": "performAccountDeletion"
                     ])
                     showDeleteAccountFailed = true
-                }
-            }
-        }
-    }
-
-    private func purgeAll() {
-        guard !isPurging else { return }
-        isPurging = true
-        purgeError = nil
-        let uid = UserManager.shared.userId
-
-        DataPurgeService.purgeAll(for: uid) { result in
-            DispatchQueue.main.async {
-                isPurging = false
-                switch result {
-                case .success:
-                    NotificationCenter.default.post(name: Notification.Name("diaryPurged"), object: nil)
-                    SFXManager.shared.playMenuClose()
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
-                        showSettings = false
-                    }
-                case .failure(let err):
-                    purgeError = err.localizedDescription
                 }
             }
         }
@@ -17270,46 +17203,6 @@ enum FirestoreService {
 }
 
 import FirebaseFirestore
-
-enum DataPurgeService {
-    static func purgeAll(for uid: String, completion: @escaping (Result<Void, Error>) -> Void) {
-        let db = Firestore.firestore()
-        let bubblesCol = db.collection("bubbles")
-        let likesCol   = db.collection("users").document(uid).collection("liked_bubbles")
-
-        func batchDelete(query: Query, done: @escaping (Result<Void, Error>) -> Void) {
-            query.limit(to: 500).getDocuments { snap, err in
-                if let err = err { done(.failure(err)); return }
-                guard let docs = snap?.documents, !docs.isEmpty else {
-                    done(.success(()))
-                    return
-                }
-                let batch = db.batch()
-                docs.forEach { batch.deleteDocument($0.reference) }
-                batch.commit { err in
-                    if let err = err { done(.failure(err)) }
-                    else { batchDelete(query: query, done: done) }
-                }
-            }
-        }
-
-        let myPostsQ = bubblesCol.whereField("userId", isEqualTo: uid)
-        let myLikesQ = likesCol
-
-        batchDelete(query: myPostsQ) { res1 in
-            switch res1 {
-            case .failure(let e): completion(.failure(e))
-            case .success():
-                batchDelete(query: myLikesQ) { res2 in
-                    switch res2 {
-                    case .failure(let e): completion(.failure(e))
-                    case .success(): completion(.success(()))
-                    }
-                }
-            }
-        }
-    }
-}
 
 enum LikeService {
     static let db = Firestore.firestore()
