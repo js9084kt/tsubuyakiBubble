@@ -1146,6 +1146,8 @@ enum L {
     static var ok: String { "OK" }
     static var remove: String { t(ja: "解除", en: "Remove", [.zhHans: "移除", .zhHant: "移除", .ko: "해제", .es: "Quitar", .fr: "Retirer", .de: "Entfernen", .ptBR: "Remover", .it: "Rimuovi", .th: "เอาออก", .id: "Hapus", .vi: "Gỡ"]) }
     static var retry: String { t(ja: "再試行", en: "Retry", [.zhHans: "重试", .zhHant: "重試", .ko: "다시 시도", .es: "Reintentar", .fr: "Réessayer", .de: "Erneut versuchen", .ptBR: "Tentar novamente", .it: "Riprova", .th: "ลองอีกครั้ง", .id: "Coba lagi", .vi: "Thử lại"]) }
+    static var postFailedTitle: String { t(ja: "投稿できませんでした", en: "Post failed", [.zhHans: "发布失败", .zhHant: "發布失敗", .ko: "게시에 실패했어요", .es: "No se pudo publicar", .fr: "Échec de la publication", .de: "Senden fehlgeschlagen", .ptBR: "Falha ao publicar", .it: "Pubblicazione non riuscita", .th: "โพสต์ไม่สำเร็จ", .id: "Gagal memposting", .vi: "Đăng thất bại"]) }
+    static var postFailedMessage: String { t(ja: "通信できませんでした。しばらくしてもう一度お試しください。", en: "Check your connection and try again.", [.zhHans: "请检查网络后重试。", .zhHant: "請檢查網路後再試。", .ko: "연결을 확인하고 다시 시도해 주세요.", .es: "Comprueba tu conexión e inténtalo de nuevo.", .fr: "Vérifie ta connexion et réessaie.", .de: "Verbindung prüfen und erneut versuchen.", .ptBR: "Verifique sua conexão e tente novamente.", .it: "Controlla la connessione e riprova.", .th: "ตรวจสอบการเชื่อมต่อและลองอีกครั้ง", .id: "Periksa koneksi dan coba lagi.", .vi: "Kiểm tra kết nối và thử lại."]) }
     static var search: String { t(ja: "検索", en: "Search", [.zhHans: "搜索", .zhHant: "搜尋", .ko: "검색", .es: "Buscar", .fr: "Rechercher", .de: "Suchen", .ptBR: "Buscar", .it: "Cerca", .th: "ค้นหา", .id: "Cari", .vi: "Tìm kiếm"]) }
     static var edit: String { t(ja: "編集", en: "Edit", [.zhHans: "编辑", .zhHant: "編輯", .ko: "편집", .es: "Editar", .fr: "Modifier", .de: "Bearbeiten", .ptBR: "Editar", .it: "Modifica", .th: "แก้ไข", .id: "Edit", .vi: "Chỉnh sửa"]) }
     static var block: String { t(ja: "ブロック", en: "Block", [.zhHans: "屏蔽", .zhHant: "封鎖", .ko: "차단", .es: "Bloquear", .fr: "Bloquer", .de: "Blockieren", .ptBR: "Bloquear", .it: "Blocca", .th: "บล็อก", .id: "Blokir", .vi: "Chặn"]) }
@@ -11782,6 +11784,7 @@ struct BubbleSNSView: View {
     // ==== State ====
     @State private var bubbles: [Bubble] = []          // タイムライン（自分+他人すべて）
     @State private var initialBubblesLoaded = false    // 初回ロード完了フラグ
+    @State private var showPostFailureAlert = false     // 投稿失敗時のエラーアラート
 
     // 他人バブルのリアルタイム取り込み用
     @State private var otherBubblesListener: ListenerRegistration? = nil
@@ -13757,6 +13760,11 @@ struct BubbleSNSView: View {
                 UserDefaults.standard.setEnum(newBg, forKey: DefaultsKey.background)
                 updateWidgetData(forcedBackground: newBg)
                 AnalyticsService.backgroundChanged(to: newBg.rawValue, source: "widget_url")
+            }
+            .alert(L.postFailedTitle, isPresented: $showPostFailureAlert) {
+                Button(L.ok, role: .cancel) { }
+            } message: {
+                Text(L.postFailedMessage)
             }
         // バブルoverlay用：通報シート
         .sheet(isPresented: $overlayShowReportSheet) {
@@ -15808,10 +15816,16 @@ struct BubbleSNSView: View {
                 // 失敗時のHapticフィードバック
                 HapticManager.error()
                 print("save error:", error)
+                AnalyticsService.recordNonFatal(error, context: [
+                    "where": "addBubble",
+                    "messageLen": message.count
+                ])
                 if let idx = myBubbles.firstIndex(where: { $0.id == pending.id }) {
                     withAnimation { myBubbles.remove(at: idx) }
                 }
                 persistMyBubblesCache()
+                // ユーザーにも失敗を伝える（ネットワーク断時に無音で消えるのを防ぐ）
+                showPostFailureAlert = true
             }
         }
     }
