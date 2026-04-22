@@ -14811,17 +14811,15 @@ struct BubbleSNSView: View {
 
     private func prioritizedDocsByPreferredLanguage(_ docs: [QueryDocumentSnapshot]) -> [QueryDocumentSnapshot] {
         // 4 象限の順序:
-        //   1. 未読 × 優先言語 × timestamp 降順（新着優先）
-        //   2. 未読 × 非優先言語 × timestamp 降順
+        //   1. 未読 × 優先言語 × 「新しい top N をシャッフル」+「残りは timestamp 降順」
+        //   2. 未読 × 非優先言語 × 同上
         //   3. 既読 × 優先言語 × LRU 昇順（しばらく見てないもの優先）
         //   4. 既読 × 非優先言語 × LRU 昇順
         //
-        // 未読は「新→古」の一方向ウォーク。
-        // 全件既読になった後は既読象限が使われ、LRU 順（久しぶりに見るもの先）で
-        // 並ぶため、バブル全体を順繰りに巡回できる（同じ top N がループする
-        // 現象を防ぐ）。
-        // 途中で他ユーザーが新規投稿すれば Listener が tryAppendIncomingBubble で
-        // 即座に画面へ割り込み表示する。
+        // 未読は「新しい top N をシャッフルして出す」リアルタイム感のあるランダム。
+        // 新着は Listener が push で即画面に割り込むので、ここのシャッフルは
+        // pop 後の refill や起動時の bootstrap における多様性担保が目的。
+        // 全件既読になった後は既読象限が使われ、LRU 順でバブル全体を巡回する。
         let seen = SeenBubblesManager.seenSet()
         let seenRank = SeenBubblesManager.seenRank()
 
@@ -14841,12 +14839,23 @@ struct BubbleSNSView: View {
             }
         }
 
-        // 既読象限だけ LRU 昇順に並べ替え（= rank 小 = 古くに見たものが先）。
-        // これにより全件既読の巡回フェーズでも同じ top N に偏らず、45 件全体を順に回せる。
+        // 未読象限: 新しい top N をシャッフル、それ以降は timestamp 降順のまま
+        let unseenShuffleTopN = 10
+        unseenPreferred = shufflePrefix(unseenPreferred, count: unseenShuffleTopN)
+        unseenOther     = shufflePrefix(unseenOther, count: unseenShuffleTopN)
+
+        // 既読象限: LRU 昇順（古くに見たものが先）
         seenPreferred.sort { (seenRank[$0.documentID] ?? .max) < (seenRank[$1.documentID] ?? .max) }
         seenOther.sort     { (seenRank[$0.documentID] ?? .max) < (seenRank[$1.documentID] ?? .max) }
 
         return unseenPreferred + unseenOther + seenPreferred + seenOther
+    }
+
+    /// 配列の先頭 count 件だけをシャッフルして返す（後ろは元の順序を維持）。
+    private func shufflePrefix<T>(_ array: [T], count: Int) -> [T] {
+        guard array.count > 1, count > 1 else { return array }
+        let n = min(count, array.count)
+        return Array(array.prefix(n)).shuffled() + Array(array.dropFirst(n))
     }
 
     private func documentMatchesPreferredLanguage(_ doc: QueryDocumentSnapshot) -> Bool {
