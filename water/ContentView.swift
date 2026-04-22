@@ -12265,6 +12265,10 @@ struct BubbleSNSView: View {
     @State private var lastPostCardMessage: String = ""
     @State private var lastPostCardTime: String = ""
     @State private var didEnterBackground = false
+    /// バックグラウンドに入った時刻。フォアグラウンド復帰時の再 bootstrap 判定に使う。
+    @State private var backgroundedAt: Date? = nil
+    /// 10 分以上アイドル後に復帰したら他人バブルを再 bootstrap する時間閾値
+    private let foregroundRebootstrapThreshold: TimeInterval = 10 * 60
     @State private var suppressBackgroundPhaseAnimation = false
     private let diaryRemotePageSize = 300
     private let overlayInteractiveDelay: Double = 0.50
@@ -13506,6 +13510,7 @@ struct BubbleSNSView: View {
             .onChange(of: scenePhase) { _, newPhase in
                 if newPhase == .background {
                     didEnterBackground = true
+                    backgroundedAt = Date()
                 } else if newPhase == .active {
                     // ← 復帰直後に現在の時間帯を即反映
                     let now = DayPhase.from()
@@ -13522,6 +13527,12 @@ struct BubbleSNSView: View {
                             suppressBackgroundPhaseAnimation = false
                         }
                     }
+                    // 10 分以上アイドルしていた場合は他人バブルを再 bootstrap
+                    if let backgrounded = backgroundedAt,
+                       Date().timeIntervalSince(backgrounded) > foregroundRebootstrapThreshold {
+                        listenForNewBubbles(forceRebuild: true)
+                    }
+                    backgroundedAt = nil
                 }
             }
             .onChange(of: currentPhrase) { _, newValue in
@@ -15166,8 +15177,17 @@ struct BubbleSNSView: View {
 
         if otherBubblesListener == nil {
             startOtherBubblesListener()
+            // listener の初回 snapshot で bootstrapOtherBubblesFromPool() が走る。
+            return
         }
-        // listener の初回 snapshot で bootstrapOtherBubblesFromPool() が走る。
+
+        // Listener が既に動いていて forceRebuild された場合、
+        // プールにデータがあれば即座に bootstrap を走らせる
+        // （次の snapshot が来るのを待たない）。
+        if forceRebuild, !otherBubblesPool.isEmpty {
+            bootstrapOtherBubblesFromPool()
+            hasReceivedInitialOthersSnapshot = true
+        }
     }
 
     /// Firestore への snapshot listener を起動。
