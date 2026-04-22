@@ -12693,9 +12693,17 @@ struct BubbleSNSView: View {
         }
     }
 
+    /// バブル配置エリアの下限 y 座標（= 画面高さ × 可動域比率）。
+    /// 小画面端末（iPhone SE 3rd / 2nd、iPhone 8 等 Height ≤ 700pt）では
+    /// 下部 UI（「つぶやく」ボタン、バナー広告）との重なりを避けるため
+    /// 可動域を上に寄せる。
+    private var bubbleAreaVerticalLimit: CGFloat {
+        let ratio: CGFloat = viewSize.height <= 700 ? 0.52 : 0.62
+        return viewSize.height * ratio
+    }
+
     private func clampYToTopTwoThirds(_ y: CGFloat, size: CGFloat) -> CGFloat {
-        let verticalLimit = viewSize.height * 0.62
-        let maxY = max(UIConst.topPadding, verticalLimit - size/2)
+        let maxY = max(UIConst.topPadding, bubbleAreaVerticalLimit - size/2)
         return min(max(y, UIConst.topPadding), maxY)
     }
 
@@ -12707,7 +12715,7 @@ struct BubbleSNSView: View {
 
     private func makePosition(size: CGFloat) -> CGPoint {
         let radius = size / 2
-        let verticalLimit = viewSize.height * 0.62
+        let verticalLimit = bubbleAreaVerticalLimit
         let yUpper = max(UIConst.topPadding + radius, verticalLimit - radius)
         let xLower = UIConst.sidePadding + radius
         let xUpper = viewSize.width - UIConst.sidePadding - radius
