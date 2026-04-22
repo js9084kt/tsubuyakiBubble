@@ -1148,6 +1148,12 @@ enum L {
     static var retry: String { t(ja: "再試行", en: "Retry", [.zhHans: "重试", .zhHant: "重試", .ko: "다시 시도", .es: "Reintentar", .fr: "Réessayer", .de: "Erneut versuchen", .ptBR: "Tentar novamente", .it: "Riprova", .th: "ลองอีกครั้ง", .id: "Coba lagi", .vi: "Thử lại"]) }
     static var postFailedTitle: String { t(ja: "投稿できませんでした", en: "Post failed", [.zhHans: "发布失败", .zhHant: "發布失敗", .ko: "게시에 실패했어요", .es: "No se pudo publicar", .fr: "Échec de la publication", .de: "Senden fehlgeschlagen", .ptBR: "Falha ao publicar", .it: "Pubblicazione non riuscita", .th: "โพสต์ไม่สำเร็จ", .id: "Gagal memposting", .vi: "Đăng thất bại"]) }
     static var postFailedMessage: String { t(ja: "通信できませんでした。しばらくしてもう一度お試しください。", en: "Check your connection and try again.", [.zhHans: "请检查网络后重试。", .zhHant: "請檢查網路後再試。", .ko: "연결을 확인하고 다시 시도해 주세요.", .es: "Comprueba tu conexión e inténtalo de nuevo.", .fr: "Vérifie ta connexion et réessaie.", .de: "Verbindung prüfen und erneut versuchen.", .ptBR: "Verifique sua conexão e tente novamente.", .it: "Controlla la connessione e riprova.", .th: "ตรวจสอบการเชื่อมต่อและลองอีกครั้ง", .id: "Periksa koneksi dan coba lagi.", .vi: "Kiểm tra kết nối và thử lại."]) }
+    static var deleteAccountButton: String { t(ja: "アカウントを削除", en: "Delete Account", [.zhHans: "删除账户", .zhHant: "刪除帳戶", .ko: "계정 삭제", .es: "Eliminar cuenta", .fr: "Supprimer le compte", .de: "Konto löschen", .ptBR: "Excluir conta", .it: "Elimina account", .th: "ลบบัญชี", .id: "Hapus akun", .vi: "Xóa tài khoản"]) }
+    static var deleteAccountConfirmTitle: String { t(ja: "アカウントを削除しますか？", en: "Delete account?", [.zhHans: "要删除账户吗？", .zhHant: "要刪除帳戶嗎？", .ko: "계정을 삭제하시겠습니까?", .es: "¿Eliminar cuenta?", .fr: "Supprimer le compte ?", .de: "Konto löschen?", .ptBR: "Excluir conta?", .it: "Eliminare l'account?", .th: "ลบบัญชีหรือไม่?", .id: "Hapus akun?", .vi: "Xóa tài khoản?"]) }
+    static var deleteAccountConfirmMessage: String { t(ja: "この操作は取り消せません。投稿したバブル、お気に入り、タグがすべて削除されます。サブスク購入状態はApple ID側に残るので再購入は不要です。", en: "This cannot be undone. All your bubbles, favorites, and tags will be deleted. Your subscription remains on your Apple ID and can be restored.", [.zhHans: "此操作不可撤销。你的所有泡泡、收藏和标签将被删除。订阅状态保留在 Apple ID 中，可恢复。", .zhHant: "此操作無法復原。你所有的泡泡、收藏與標籤將被刪除。訂閱狀態會保留在 Apple ID 中，可還原。", .ko: "되돌릴 수 없어요. 모든 버블, 즐겨찾기, 태그가 삭제됩니다. 구독은 Apple ID에 남아 복원할 수 있어요.", .es: "No se puede deshacer. Se eliminarán todas las burbujas, favoritos y etiquetas. La suscripción permanece en tu Apple ID y puede restaurarse.", .fr: "Action irréversible. Toutes tes bulles, favoris et tags seront supprimés. L'abonnement reste lié à ton Apple ID et peut être restauré.", .de: "Nicht rückgängig zu machen. Alle Blasen, Favoriten und Tags werden gelöscht. Das Abo bleibt bei deiner Apple ID und kann wiederhergestellt werden.", .ptBR: "Não pode ser desfeito. Todas as bolhas, favoritos e tags serão excluídos. A assinatura permanece no seu Apple ID e pode ser restaurada.", .it: "Non reversibile. Bolle, preferiti e tag saranno eliminati. L'abbonamento resta sul tuo Apple ID e può essere ripristinato.", .th: "ไม่สามารถย้อนกลับได้ บับเบิล รายการโปรด และแท็กทั้งหมดจะถูกลบ การสมัครสมาชิกยังอยู่ใน Apple ID และสามารถคืนสภาพได้", .id: "Tidak dapat dibatalkan. Semua gelembung, favorit, dan tag akan dihapus. Langganan tetap di Apple ID dan dapat dipulihkan.", .vi: "Không thể hoàn tác. Tất cả bong bóng, yêu thích và thẻ sẽ bị xóa. Đăng ký vẫn còn trên Apple ID và có thể được khôi phục."]) }
+    static var deleteAccountDeleting: String { t(ja: "削除中...", en: "Deleting...", [.zhHans: "删除中...", .zhHant: "刪除中...", .ko: "삭제 중...", .es: "Eliminando...", .fr: "Suppression...", .de: "Wird gelöscht...", .ptBR: "Excluindo...", .it: "Eliminazione...", .th: "กำลังลบ...", .id: "Menghapus...", .vi: "Đang xóa..."]) }
+    static var deleteAccountDone: String { t(ja: "アカウントを削除しました", en: "Account deleted", [.zhHans: "账户已删除", .zhHant: "帳戶已刪除", .ko: "계정을 삭제했어요", .es: "Cuenta eliminada", .fr: "Compte supprimé", .de: "Konto gelöscht", .ptBR: "Conta excluída", .it: "Account eliminato", .th: "ลบบัญชีแล้ว", .id: "Akun dihapus", .vi: "Đã xóa tài khoản"]) }
+    static var deleteAccountFailed: String { t(ja: "アカウント削除に失敗しました。通信を確認してもう一度お試しください。", en: "Failed to delete account. Check your connection and try again.", [.zhHans: "删除账户失败，请检查网络后重试。", .zhHant: "刪除帳戶失敗，請檢查網路後再試。", .ko: "계정 삭제에 실패했어요. 연결을 확인하고 다시 시도해 주세요.", .es: "No se pudo eliminar la cuenta. Comprueba tu conexión e inténtalo de nuevo.", .fr: "Échec de la suppression. Vérifie ta connexion et réessaie.", .de: "Löschen fehlgeschlagen. Verbindung prüfen und erneut versuchen.", .ptBR: "Falha ao excluir. Verifique sua conexão e tente novamente.", .it: "Eliminazione non riuscita. Controlla la connessione e riprova.", .th: "ลบบัญชีไม่สำเร็จ ตรวจสอบการเชื่อมต่อและลองอีกครั้ง", .id: "Gagal menghapus akun. Periksa koneksi dan coba lagi.", .vi: "Xóa tài khoản thất bại. Kiểm tra kết nối và thử lại."]) }
     static var search: String { t(ja: "検索", en: "Search", [.zhHans: "搜索", .zhHant: "搜尋", .ko: "검색", .es: "Buscar", .fr: "Rechercher", .de: "Suchen", .ptBR: "Buscar", .it: "Cerca", .th: "ค้นหา", .id: "Cari", .vi: "Tìm kiếm"]) }
     static var edit: String { t(ja: "編集", en: "Edit", [.zhHans: "编辑", .zhHant: "編輯", .ko: "편집", .es: "Editar", .fr: "Modifier", .de: "Bearbeiten", .ptBR: "Editar", .it: "Modifica", .th: "แก้ไข", .id: "Edit", .vi: "Chỉnh sửa"]) }
     static var block: String { t(ja: "ブロック", en: "Block", [.zhHans: "屏蔽", .zhHant: "封鎖", .ko: "차단", .es: "Bloquear", .fr: "Bloquer", .de: "Blockieren", .ptBR: "Bloquear", .it: "Blocca", .th: "บล็อก", .id: "Blokir", .vi: "Chặn"]) }
@@ -8530,6 +8536,10 @@ struct SettingsMenuView: View {
 
     // リセット
     @State private var showPurgeConfirm = false
+    @State private var showDeleteAccountConfirm = false
+    @State private var isDeletingAccount = false
+    @State private var showDeleteAccountDone = false
+    @State private var showDeleteAccountFailed = false
     @State private var isPurging = false
     @State private var purgeError: String? = nil
 
@@ -8988,6 +8998,31 @@ struct SettingsMenuView: View {
                                     Text(L.resetDiaryNote)
                                         .font(AppFont.note)
                                         .foregroundStyle(.white.opacity(0.8))
+
+                                    // アカウント削除ボタン（App Store 審査要件 5.1.1(v) 対応）
+                                    Divider()
+                                        .background(Color.white.opacity(0.1))
+                                        .padding(.vertical, 8)
+                                    HStack {
+                                        Spacer()
+                                        Button {
+                                            SFXManager.shared.playMenuClick()
+                                            showDeleteAccountConfirm = true
+                                        } label: {
+                                            HStack(spacing: 8) {
+                                                Image(systemName: "trash")
+                                                Text(L.deleteAccountButton)
+                                            }
+                                            .padding(.vertical, 10)
+                                            .padding(.horizontal, 20)
+                                            .background(Color.red.opacity(0.85))
+                                            .foregroundColor(.white)
+                                            .cornerRadius(12)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .disabled(isDeletingAccount)
+                                        Spacer()
+                                    }
                                 }
 
                                 ExpandableSection(
@@ -9144,6 +9179,45 @@ struct SettingsMenuView: View {
         } message: {
             Text(L.deleteConfirmMessage)
         }
+        // アカウント削除: 確認 → 実行 → 結果
+        .alert(L.deleteAccountConfirmTitle, isPresented: $showDeleteAccountConfirm) {
+            Button(L.cancel, role: .cancel) { }
+            Button(L.delete, role: .destructive) { performAccountDeletion() }
+        } message: {
+            Text(L.deleteAccountConfirmMessage)
+        }
+        .alert(L.deleteAccountDone, isPresented: $showDeleteAccountDone) {
+            Button(L.ok, role: .cancel) {
+                // 完了後は設定シートを閉じてフレッシュな匿名ユーザー状態に
+                showSettings = false
+                // 少し遅延して新規匿名 sign-in を起動（UI 閉じてから）
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                    ensureAnonymousSignIn()
+                }
+            }
+        }
+        .alert(L.deleteAccountFailed, isPresented: $showDeleteAccountFailed) {
+            Button(L.ok, role: .cancel) { }
+        }
+        .overlay {
+            if isDeletingAccount {
+                ZStack {
+                    Color.black.opacity(0.6).ignoresSafeArea()
+                    VStack(spacing: 12) {
+                        ProgressView().progressViewStyle(.circular).tint(.white)
+                        Text(L.deleteAccountDeleting)
+                            .font(AppFont.body)
+                            .foregroundStyle(.white)
+                    }
+                    .padding(24)
+                    .background(
+                        RoundedRectangle(cornerRadius: 16)
+                            .fill(.ultraThinMaterial)
+                    )
+                }
+                .transition(.opacity)
+            }
+        }
         .alert(L.deleteFailed,
                isPresented: Binding(get: { purgeError != nil }, set: { _ in purgeError = nil })) {
             Button(L.ok, role: .cancel) { }
@@ -9155,6 +9229,29 @@ struct SettingsMenuView: View {
     }
     
     // MARK: - Actions
+    private func performAccountDeletion() {
+        isDeletingAccount = true
+        AccountDeletionService.deleteAccount { result in
+            DispatchQueue.main.async {
+                isDeletingAccount = false
+                switch result {
+                case .success:
+                    showDeleteAccountDone = true
+                case .failure(let error):
+                    // キャンセル (AppleReauth -999) は静かに戻す
+                    let nsError = error as NSError
+                    if nsError.domain == "AppleReauth" && nsError.code == -999 {
+                        return
+                    }
+                    AnalyticsService.recordNonFatal(error, context: [
+                        "where": "performAccountDeletion"
+                    ])
+                    showDeleteAccountFailed = true
+                }
+            }
+        }
+    }
+
     private func purgeAll() {
         guard !isPurging else { return }
         isPurging = true
@@ -16834,7 +16931,239 @@ enum MigrationService {
     }
 }
 
-import FirebaseAuth
+// MARK: - アカウント削除サービス
+
+/// Apple Sign In 再認証のために使う軽量ヘルパ。
+/// AppleAuth と違って Firebase サインインはせず、credential と authorizationCode を返すだけ。
+final class AppleReauthHelper: NSObject {
+    private var currentNonce: String?
+    private var completion: ((Result<(credential: AuthCredential, authorizationCode: String), Error>) -> Void)?
+
+    func start(completion: @escaping (Result<(credential: AuthCredential, authorizationCode: String), Error>) -> Void) {
+        self.completion = completion
+        let nonce = AppleAuthHelper.randomNonceString()
+        currentNonce = nonce
+
+        let request = ASAuthorizationAppleIDProvider().createRequest()
+        request.requestedScopes = [.fullName, .email]
+        request.nonce = AppleAuthHelper.sha256(nonce)
+
+        let controller = ASAuthorizationController(authorizationRequests: [request])
+        controller.delegate = self
+        controller.presentationContextProvider = self
+        controller.performRequests()
+    }
+}
+
+extension AppleReauthHelper: ASAuthorizationControllerDelegate {
+    func authorizationController(controller: ASAuthorizationController, didCompleteWithAuthorization authorization: ASAuthorization) {
+        guard
+            let cred = authorization.credential as? ASAuthorizationAppleIDCredential,
+            let idTokenData = cred.identityToken,
+            let idToken = String(data: idTokenData, encoding: .utf8),
+            let authCodeData = cred.authorizationCode,
+            let authCode = String(data: authCodeData, encoding: .utf8),
+            let nonce = currentNonce
+        else {
+            completion?(.failure(NSError(domain: "AppleReauth", code: -1,
+                userInfo: [NSLocalizedDescriptionKey: "Apple 認証情報の取得に失敗しました"])))
+            return
+        }
+        let credential = OAuthProvider.appleCredential(
+            withIDToken: idToken,
+            rawNonce: nonce,
+            fullName: cred.fullName
+        )
+        completion?(.success((credential, authCode)))
+    }
+
+    func authorizationController(controller: ASAuthorizationController, didCompleteWithError error: Error) {
+        let nsError = error as NSError
+        if nsError.domain == ASAuthorizationError.errorDomain,
+           nsError.code == ASAuthorizationError.canceled.rawValue {
+            completion?(.failure(NSError(domain: "AppleReauth", code: -999,
+                userInfo: [NSLocalizedDescriptionKey: L.cancelled])))
+            return
+        }
+        completion?(.failure(error))
+    }
+}
+
+extension AppleReauthHelper: ASAuthorizationControllerPresentationContextProviding {
+    func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }
+            .first(where: { $0.isKeyWindow }) ?? ASPresentationAnchor()
+    }
+}
+
+enum AccountDeletionService {
+    /// アカウント完全削除を実行。
+    /// - Apple 連携中の場合は再認証を先に求める（Firebase の requires-recent-login 対策）
+    /// - 削除順: Firestore データ → Apple トークン失効 → Firebase Auth → ローカル状態
+    static func deleteAccount(completion: @escaping (Result<Void, Error>) -> Void) {
+        guard let user = Auth.auth().currentUser else {
+            completion(.failure(NSError(domain: "AccountDeletion", code: 1,
+                userInfo: [NSLocalizedDescriptionKey: "ログイン状態ではありません"])))
+            return
+        }
+        let uid = user.uid
+        let isApple = user.providerData.contains { $0.providerID == "apple.com" }
+
+        // Apple 連携中: 再認証してから削除
+        if isApple {
+            let helper = AppleReauthHelper()
+            // 参照保持のため一時変数に束ねる
+            var strongRef: AppleReauthHelper? = helper
+            helper.start { result in
+                switch result {
+                case .success(let (credential, authCode)):
+                    user.reauthenticate(with: credential) { _, reauthError in
+                        if let e = reauthError {
+                            strongRef = nil
+                            completion(.failure(e))
+                            return
+                        }
+                        performDeletion(uid: uid, user: user, authorizationCode: authCode) { res in
+                            strongRef = nil
+                            completion(res)
+                        }
+                    }
+                case .failure(let e):
+                    strongRef = nil
+                    completion(.failure(e))
+                }
+            }
+            _ = strongRef  // warning 抑制
+        } else {
+            performDeletion(uid: uid, user: user, authorizationCode: nil, completion: completion)
+        }
+    }
+
+    /// 認証が済んだ後の実処理。Firestore → revokeToken → Auth.delete() → ローカルクリア の順
+    private static func performDeletion(
+        uid: String,
+        user: User,
+        authorizationCode: String?,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        deleteFirestoreData(uid: uid) { firestoreResult in
+            if case .failure(let e) = firestoreResult {
+                AnalyticsService.recordNonFatal(e, context: ["step": "firestore"])
+                completion(.failure(e))
+                return
+            }
+
+            // Apple トークン失効（Apple Sign In ユーザーのみ）
+            let revokeStep: (@escaping () -> Void) -> Void = { next in
+                guard let authCode = authorizationCode else { next(); return }
+                Auth.auth().revokeToken(withAuthorizationCode: authCode) { error in
+                    if let error = error {
+                        AnalyticsService.recordNonFatal(error, context: ["step": "revokeToken"])
+                    }
+                    // 失効失敗は致命ではないので続行
+                    next()
+                }
+            }
+
+            revokeStep {
+                // Firebase Auth ユーザー削除
+                user.delete { authDeleteError in
+                    if let e = authDeleteError {
+                        AnalyticsService.recordNonFatal(e, context: ["step": "authDelete"])
+                        completion(.failure(e))
+                        return
+                    }
+                    // ローカルクリア
+                    clearLocalState()
+                    completion(.success(()))
+                }
+            }
+        }
+    }
+
+    /// bubbles (userId == uid) と users/{uid}/* subcollection を一掃
+    private static func deleteFirestoreData(uid: String,
+                                             completion: @escaping (Result<Void, Error>) -> Void) {
+        let db = Firestore.firestore()
+
+        func deleteBubbles(_ done: @escaping (Result<Void, Error>) -> Void) {
+            db.collection("bubbles").whereField("userId", isEqualTo: uid).limit(to: 500)
+                .getDocuments { snap, err in
+                    if let err = err { done(.failure(err)); return }
+                    guard let docs = snap?.documents, !docs.isEmpty else { done(.success(())); return }
+                    let batch = db.batch()
+                    docs.forEach { batch.deleteDocument($0.reference) }
+                    batch.commit { err in
+                        if let err = err { done(.failure(err)) }
+                        else { deleteBubbles(done) }  // 次ページ
+                    }
+                }
+        }
+
+        func deleteSub(_ name: String, _ done: @escaping (Result<Void, Error>) -> Void) {
+            let col = db.collection("users").document(uid).collection(name)
+            col.limit(to: 500).getDocuments { snap, err in
+                if let err = err { done(.failure(err)); return }
+                guard let docs = snap?.documents, !docs.isEmpty else { done(.success(())); return }
+                let batch = db.batch()
+                docs.forEach { batch.deleteDocument($0.reference) }
+                batch.commit { err in
+                    if let err = err { done(.failure(err)) }
+                    else { deleteSub(name, done) }
+                }
+            }
+        }
+
+        deleteBubbles { res1 in
+            if case .failure(let e) = res1 { completion(.failure(e)); return }
+            deleteSub("liked_bubbles") { res2 in
+                if case .failure(let e) = res2 { completion(.failure(e)); return }
+                deleteSub("private_tag_meta") { res3 in
+                    if case .failure(let e) = res3 { completion(.failure(e)); return }
+                    deleteSub("private_tag_links") { res4 in
+                        if case .failure(let e) = res4 { completion(.failure(e)); return }
+                        deleteSub("blocked_users") { res5 in
+                            completion(res5)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// UserDefaults / Keychain / TagStore 等のローカル状態をクリアして
+    /// アプリを新規ユーザー相当の状態に戻す。
+    private static func clearLocalState() {
+        let defaults = UserDefaults.standard
+        // 自分関連のキーを消す（他の設定値は残す）
+        let keysToRemove = [
+            "bubble_user_id",                 // UserManager.localKey
+            "user_seenBubbleIds",             // 既読
+            "hidden_post_entries",            // 非表示
+            "private_custom_tag_library_v1",
+            "private_custom_tag_mapping_v1",
+            "private_custom_tag_timestamps_v1",
+            "private_custom_tag_deleted_v1",
+            "private_custom_tag_hidden_post_input_v1",
+            DefaultsKey.background,
+            "user_backgroundChangeCount",
+            "terms_agreed_v1"
+        ]
+        for key in keysToRemove { defaults.removeObject(forKey: key) }
+
+        // Keychain パスコードも削除（app lock が残る副作用防止）
+        KeychainHelper.delete(for: "user_passcode")
+
+        // UserManager のインスタンス状態をクリア（authUID はもう無効）
+        UserManager.shared.clearAuthUID()
+
+        // アナリティクス ID もクリアして新規ユーザー扱いに
+        AnalyticsService.setUserID(nil)
+        AnalyticsService.setAuthState("anonymous")
+    }
+}
 
 /// 最大リトライ回数と指数バックオフの基準秒数
 private let anonymousSignInMaxAttempts = 3
