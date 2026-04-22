@@ -13,6 +13,7 @@ import UIKit
 import UserNotifications
 import Firebase
 import FirebaseAnalytics
+import FirebaseCrashlytics
 import FirebaseFirestore
 import AVFoundation
 import FirebaseAuth
@@ -141,15 +142,18 @@ private struct CachedBubbleTranslation: Equatable {
 
 enum AnalyticsService {
     static func configure() {
-        Analytics.setUserID(UserManager.shared.userId)
+        let uid = UserManager.shared.userId
+        Analytics.setUserID(uid)
+        Crashlytics.crashlytics().setUserID(uid)
         setAuthState(Auth.auth().currentUser == nil ? "anonymous" : "signed_in")
 #if DEBUG
-        debugLog("[Analytics] configure userId=\(UserManager.shared.userId)")
+        debugLog("[Analytics] configure userId=\(uid)")
 #endif
     }
 
     static func setUserID(_ id: String?) {
         Analytics.setUserID(id)
+        Crashlytics.crashlytics().setUserID(id ?? "")
 #if DEBUG
         debugLog("[Analytics] setUserID=\(id ?? "nil")")
 #endif
@@ -157,8 +161,25 @@ enum AnalyticsService {
 
     static func setAuthState(_ state: String) {
         Analytics.setUserProperty(state, forName: "auth_state")
+        // クラッシュ調査用にも保持（どのユーザー状態で落ちたかを追える）
+        Crashlytics.crashlytics().setCustomValue(state, forKey: "auth_state")
 #if DEBUG
         debugLog("[Analytics] setAuthState=\(state)")
+#endif
+    }
+
+    /// 非致命エラーとして Crashlytics に送る（クラッシュはさせず、管理画面で集計）
+    static func recordNonFatal(_ error: Error, context: [String: Any] = [:]) {
+        var userInfo: [String: Any] = error is NSError ? (error as NSError).userInfo : [:]
+        for (k, v) in context { userInfo[k] = v }
+        let wrapped = NSError(
+            domain: (error as NSError).domain,
+            code: (error as NSError).code,
+            userInfo: userInfo
+        )
+        Crashlytics.crashlytics().record(error: wrapped)
+#if DEBUG
+        debugLog("[Crashlytics] record nonFatal \(wrapped.domain)#\(wrapped.code) \(userInfo)")
 #endif
     }
 
@@ -15205,6 +15226,7 @@ struct BubbleSNSView: View {
         otherBubblesListener = recentOtherPostsQuery().addSnapshotListener { snapshot, error in
             if let error = error {
                 print("other bubbles listener error:", error)
+                AnalyticsService.recordNonFatal(error, context: ["where": "otherBubblesListener"])
                 return
             }
             guard let snapshot = snapshot else { return }
@@ -16785,8 +16807,16 @@ enum FirestoreService {
             "isPrivate": bubble.isPrivate
         ]
         ref.setData(data) { err in
-            if let err = err { completion(.failure(err)) }
-            else { completion(.success(ref.documentID)) }
+            if let err = err {
+                AnalyticsService.recordNonFatal(err, context: [
+                    "where": "FirestoreService.addBubble",
+                    "messageLen": bubble.message.count,
+                    "isPrivate": bubble.isPrivate
+                ])
+                completion(.failure(err))
+            } else {
+                completion(.success(ref.documentID))
+            }
         }
     }
 

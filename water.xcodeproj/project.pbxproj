@@ -15,6 +15,7 @@
 		ED23319C2E40DC940018E251 /* FirebaseAnalytics in Frameworks */ = {isa = PBXBuildFile; productRef = ED23319B2E40DC940018E251 /* FirebaseAnalytics */; };
 		ED2331A52E40E2C70018E251 /* FirebaseFirestore in Frameworks */ = {isa = PBXBuildFile; productRef = ED2331A42E40E2C70018E251 /* FirebaseFirestore */; };
 		ED7D2EFD2E52E2C000721D93 /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = ED7D2EFC2E52E2C000721D93 /* FirebaseAuth */; };
+		EDDD202E2F99192300C7D150 /* FirebaseCrashlytics in Frameworks */ = {isa = PBXBuildFile; productRef = EDDD202D2F99192300C7D150 /* FirebaseCrashlytics */; };
 		EDFBD5692E8EB44100558112 /* RevenueCat in Frameworks */ = {isa = PBXBuildFile; productRef = EDFBD5682E8EB44100558112 /* RevenueCat */; };
 		EDFBD56B2E8EB44100558112 /* RevenueCatUI in Frameworks */ = {isa = PBXBuildFile; productRef = EDFBD56A2E8EB44100558112 /* RevenueCatUI */; };
 /* End PBXBuildFile section */
@@ -113,6 +114,7 @@
 				EDFBD5692E8EB44100558112 /* RevenueCat in Frameworks */,
 				EDFBD56B2E8EB44100558112 /* RevenueCatUI in Frameworks */,
 				ED23319C2E40DC940018E251 /* FirebaseAnalytics in Frameworks */,
+				EDDD202E2F99192300C7D150 /* FirebaseCrashlytics in Frameworks */,
 				ED7D2EFD2E52E2C000721D93 /* FirebaseAuth in Frameworks */,
 				ED2331A52E40E2C70018E251 /* FirebaseFirestore in Frameworks */,
 				62DF07F82EAF2AF90052F70F /* GoogleMobileAds in Frameworks */,
@@ -229,6 +231,7 @@
 				EDFBD5682E8EB44100558112 /* RevenueCat */,
 				EDFBD56A2E8EB44100558112 /* RevenueCatUI */,
 				62DF07F82EAF2AF90052F70E /* GoogleMobileAds */,
+				EDDD202D2F99192300C7D150 /* FirebaseCrashlytics */,
 			);
 			productName = water;
 			productReference = ED23313D2E1BE2AC0018E251 /* water.app */;
@@ -848,6 +851,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = ED2331982E40DC940018E251 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
 			productName = FirebaseAuth;
+		};
+		EDDD202D2F99192300C7D150 /* FirebaseCrashlytics */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = ED2331982E40DC940018E251 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseCrashlytics;
 		};
 		EDFBD5682E8EB44100558112 /* RevenueCat */ = {
 			isa = XCSwiftPackageProductDependency;
