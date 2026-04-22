@@ -18087,7 +18087,9 @@ struct TermsAgreementView: View {
     }
 
     private func onboardingCTAOffsetY(for size: CGSize, isCompact: Bool) -> CGFloat {
-        let ratio: CGFloat = isCompact ? 0.235 : 0.245
+        // コンパクト画面（SE3 など height 667pt）ではパネル下のステップ
+        // インジケーター（●●●●）と CTA が重なるため、大画面より少し下に寄せる
+        let ratio: CGFloat = isCompact ? 0.32 : 0.245
         return size.height * ratio
     }
 
