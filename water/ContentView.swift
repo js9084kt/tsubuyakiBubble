@@ -11122,7 +11122,8 @@ struct PostInputSheet: View {
                                                 .font(.custom("ZenMaruGothic-Regular", size: 11))
                                                 .foregroundStyle(.white.opacity(0.56))
 
-                                            FlowLayout(spacing: 6, maxLines: 3) {
+                                            ScrollView(.vertical, showsIndicators: false) {
+                                            FlowLayout(spacing: 6) {
                                                 Button {
                                                     // 上限は「投稿画面に表示されているタグ数」で判定。
                                                     // 投稿画面で非表示にしたタグは枠を消費しない。
@@ -11237,6 +11238,15 @@ struct PostInputSheet: View {
                                                     )
                                                 }
                                             }
+                                            // ScrollView の中身に高さ制約をかける。
+                                            // キーボード表示中はテキスト編集を優先して 80pt に絞り、
+                                            // 非表示時は 150pt までタグ選択エリアを拡張する。
+                                            .frame(
+                                                maxWidth: .infinity,
+                                                alignment: .leading
+                                            )
+                                            }
+                                            .frame(maxHeight: keyboard.height > 0 ? 80 : 150)
                                             .padding(.horizontal, 2)
                                         }
 
