@@ -965,6 +965,8 @@ private enum DefaultsKey {
     static let bubblePeekEnabled = "user_bubblePeekEnabled"
     static let lastPostCardShownAt = "user_lastPostCardShownAt"
     static let reviewForegroundCount = "review_foregroundCount"
+    /// 背景テーマ手動変更の累計回数（リワード広告の表示タイミング判定に使用）
+    static let backgroundChangeCount = "user_backgroundChangeCount"
     static let reviewLastForegroundDate = "review_lastForegroundDate"
     static let reviewCompleted = "review_reviewCompleted"
 }
@@ -7616,9 +7618,29 @@ struct CustomMenuView: View {
                                                     if locked {
                                                         showSubscribeAlert = true
                                                     } else {
-                                                        isRandomBackground = false
-                                                        clickSpring { backgroundType = bg }
-                                                        AnalyticsService.backgroundChanged(to: bg.rawValue, source: "manual")
+                                                        // 既に選択中の背景なら再実行しない（広告が誤発火するのを防ぐ）
+                                                        if !isRandomBackground && backgroundType == bg { return }
+
+                                                        let ud = UserDefaults.standard
+                                                        let nextCount = ud.integer(forKey: DefaultsKey.backgroundChangeCount) + 1
+                                                        // 3 回ごとにリワード広告（初回は 3 回目の切替）
+                                                        let shouldShowAd = !isPremium && nextCount % 3 == 0
+
+                                                        let applyChange = {
+                                                            isRandomBackground = false
+                                                            clickSpring { backgroundType = bg }
+                                                            AnalyticsService.backgroundChanged(to: bg.rawValue, source: "manual")
+                                                            ud.set(nextCount, forKey: DefaultsKey.backgroundChangeCount)
+                                                        }
+
+                                                        if shouldShowAd {
+                                                            rewardedAdManager.showAd { earned in
+                                                                if earned { applyChange() }
+                                                                // 未完走はカウンタ据え置き。次タップでまた広告が出る。
+                                                            }
+                                                        } else {
+                                                            applyChange()
+                                                        }
                                                     }
                                                 }
                                             }
@@ -15656,8 +15678,8 @@ struct BubbleSNSView: View {
                 // つぶやきカウンターをインクリメント
                 postCount += 1
 
-                // 3回のつぶやきごとにインタースティシャル広告を表示
-                if !premiumStatus.isPremium, postCount % 3 == 0 {
+                // 5回のつぶやきごとにインタースティシャル広告を表示
+                if !premiumStatus.isPremium, postCount % 5 == 0 {
                     // 少し遅延させて広告を表示（UX向上）
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                         Task { @MainActor in
