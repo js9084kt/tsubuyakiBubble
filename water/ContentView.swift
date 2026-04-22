@@ -16785,6 +16785,27 @@ enum MigrationService {
             }
         }
 
+        /// 汎用: users/{oldId}/{subcol} のドキュメントを新 UID 側にコピーしつつ
+        /// 旧側を削除する。subcollection の再帰ページングにも対応。
+        func migrateSubcollection(_ subcolName: String,
+                                  done: @escaping (Result<Void, Error>) -> Void) {
+            let oldCol = db.collection("users").document(oldId).collection(subcolName)
+            let newCol = db.collection("users").document(uid).collection(subcolName)
+            oldCol.limit(to: 500).getDocuments { snap, err in
+                if let err = err { done(.failure(err)); return }
+                guard let docs = snap?.documents, !docs.isEmpty else { done(.success(())); return }
+                let batch = db.batch()
+                for d in docs {
+                    batch.setData(d.data(), forDocument: newCol.document(d.documentID), merge: true)
+                    batch.deleteDocument(d.reference)
+                }
+                batch.commit { err in
+                    if let err = err { done(.failure(err)) }
+                    else { migrateSubcollection(subcolName, done: done) }
+                }
+            }
+        }
+
         migratePosts { res1 in
             switch res1 {
             case .failure(let e): completion(.failure(e))
@@ -16792,7 +16813,20 @@ enum MigrationService {
                 migrateLikes { res2 in
                     switch res2 {
                     case .failure(let e): completion(.failure(e))
-                    case .success: completion(.success(()))
+                    case .success:
+                        // タグメタとタグ紐付けも新 UID 側へ移す
+                        migrateSubcollection("private_tag_meta") { res3 in
+                            switch res3 {
+                            case .failure(let e): completion(.failure(e))
+                            case .success:
+                                migrateSubcollection("private_tag_links") { res4 in
+                                    switch res4 {
+                                    case .failure(let e): completion(.failure(e))
+                                    case .success: completion(.success(()))
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
