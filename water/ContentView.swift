@@ -16698,11 +16698,28 @@ final class UserManager {
         self.authUID = uid
         AnalyticsService.setUserID(userId)
         AnalyticsService.setAuthState("signed_in")
+        syncPurchasesLogin()
     }
     func clearAuthUID() {
         self.authUID = nil
         AnalyticsService.setUserID(userId)
         AnalyticsService.setAuthState("anonymous")
+        syncPurchasesLogin()
+    }
+
+    /// RevenueCat に現在の userId（= 認証後は Firebase Auth UID、それ以前は
+    /// 端末ローカル UUID）をログインさせる。同じ userId で複数端末に跨る
+    /// ユーザーのプレミアム状態を正しく復元させるのに必要。
+    private func syncPurchasesLogin() {
+        let id = userId
+        Purchases.shared.logIn(id) { _, _, error in
+            if let error = error {
+                AnalyticsService.recordNonFatal(error, context: [
+                    "where": "UserManager.syncPurchasesLogin",
+                    "userIdLen": id.count
+                ])
+            }
+        }
     }
 
     /// Firestoreの userId として使うID（認証uidがあればそれを使う）
