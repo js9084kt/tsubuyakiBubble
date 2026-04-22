@@ -16788,17 +16788,41 @@ enum MigrationService {
 
 import FirebaseAuth
 
-private func ensureAnonymousSignIn() {
-    if Auth.auth().currentUser == nil {
-        Auth.auth().signInAnonymously { result, error in
-            if let u = result?.user {
-                UserManager.shared.setAuthUID(u.uid)
-                AuthState.shared.refresh()
-            }
-        }
-    } else if let u = Auth.auth().currentUser {
+/// 最大リトライ回数と指数バックオフの基準秒数
+private let anonymousSignInMaxAttempts = 3
+private let anonymousSignInInitialDelay: TimeInterval = 3.0
+
+private func ensureAnonymousSignIn(attempt: Int = 1) {
+    if let u = Auth.auth().currentUser {
+        // 既にログイン済み（前回のセッションが Keychain から復元された等）
         UserManager.shared.setAuthUID(u.uid)
         AuthState.shared.refresh()
+        return
+    }
+    Auth.auth().signInAnonymously { result, error in
+        if let u = result?.user {
+            UserManager.shared.setAuthUID(u.uid)
+            AuthState.shared.refresh()
+            return
+        }
+        // 失敗: ネットワーク断 or Firebase 側の一時障害
+        if let error = error {
+            AnalyticsService.recordNonFatal(error, context: [
+                "where": "ensureAnonymousSignIn",
+                "attempt": attempt,
+                "maxAttempts": anonymousSignInMaxAttempts
+            ])
+        }
+        guard attempt < anonymousSignInMaxAttempts else {
+            // リトライ上限。諦めて localUUID のみの状態で継続。
+            // → 投稿は Firestore ルールで弾かれるが、既存の公開バブルは閲覧可能。
+            return
+        }
+        // 指数バックオフ: 3s → 9s → 27s
+        let delay = anonymousSignInInitialDelay * pow(3.0, Double(attempt - 1))
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            ensureAnonymousSignIn(attempt: attempt + 1)
+        }
     }
 }
 
