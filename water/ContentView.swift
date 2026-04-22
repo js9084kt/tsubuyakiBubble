@@ -17888,7 +17888,9 @@ struct TermsAgreementView: View {
             )
             .shadow(color: .black.opacity(0.2), radius: 20, y: 8)
             .opacity(termsAppeared ? 1 : 0)
-            .offset(y: termsAppeared ? (isCompact ? -22 : -30) : 25)
+            // SE3 ではカードが大きく CTA と被りがちなため、コンパクト時は
+            // もう少し上に寄せて CTA との余白を確保する
+            .offset(y: termsAppeared ? (isCompact ? -56 : -30) : 25)
             .animation(.easeOut(duration: 0.45).delay(0.15), value: termsAppeared)
 
             Spacer()
