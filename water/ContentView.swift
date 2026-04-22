@@ -1601,6 +1601,7 @@ enum L {
         case .lonePath:     return t(ja: "一本道", en: "Lone Road", [.zhHans: "一条路", .zhHant: "一條路", .ko: "외길", .es: "Camino solitario", .fr: "Route solitaire", .de: "Einsame Straße", .ptBR: "Estrada solitária", .it: "Strada solitaria", .th: "ถนนสายเดียว", .id: "Jalan sunyi", .vi: "Con đường đơn độc"])
         case .cafe:         return t(ja: "カフェ", en: "Cafe", [.zhHans: "咖啡馆", .zhHant: "咖啡館", .ko: "카페", .es: "Cafe", .fr: "Cafe", .de: "Café", .ptBR: "Café", .it: "Caffè", .th: "คาเฟ่", .id: "Kafe", .vi: "Quan cà phê"])
         case .sunlitLeaves: return t(ja: "木漏れ日", en: "Sunlit Leaves", [.zhHans: "树影阳光", .zhHant: "樹影陽光", .ko: "나뭇잎 사이 햇살", .es: "Luz entre hojas", .fr: "Lumiere entre les feuilles", .de: "Licht zwischen den Blaettern", .ptBR: "Luz entre folhas", .it: "Luce tra le foglie", .th: "แสงลอดใบไม้", .id: "Cahaya sela daun", .vi: "Nang qua tan la"])
+        case .slope:        return t(ja: "坂道", en: "Slope", [.zhHans: "坡道", .zhHant: "坡道", .ko: "언덕길", .es: "Cuesta", .fr: "Pente", .de: "Abhang", .ptBR: "Ladeira", .it: "Pendio", .th: "ทางลาด", .id: "Lereng", .vi: "Dốc"])
         case .horizon:      return t(ja: "水平線", en: "Horizon", [.zhHans: "地平线", .zhHant: "地平線", .ko: "수평선", .es: "Horizonte", .fr: "Horizon", .de: "Horizont", .ptBR: "Horizonte", .it: "Orizzonte", .th: "เส้นขอบฟ้า", .id: "Horizon", .vi: "Đường chân trời"])
         case .balcony:      return t(ja: "ベランダ", en: "Balcony", [.zhHans: "阳台", .zhHant: "陽台", .ko: "베란다", .es: "Balcon", .fr: "Balcon", .de: "Balkon", .ptBR: "Varanda", .it: "Balcone", .th: "ระเบียง", .id: "Balkon", .vi: "Ban cong"])
         case .windmillHill: return t(ja: "風車と丘", en: "Windmill Hill", [.zhHans: "风车与山丘", .zhHant: "風車與山丘", .ko: "풍차와 언덕", .es: "Molino y colina", .fr: "Moulin et colline", .de: "Windmuehlenhuegel", .ptBR: "Moinho e colina", .it: "Mulino e collina", .th: "กังหันลมกับเนินเขา", .id: "Kincir dan bukit", .vi: "Coi xay gio va doi"])
@@ -2475,6 +2476,7 @@ enum BackgroundType: String, CaseIterable, Identifiable {
     case lonePath     = "lone_path"       // 旧: desert / 一本道
     case cafe         = "cafe"            // 旧: beach  / カフェ
     case sunlitLeaves = "sunlit_leaves"   // 旧: forest / 木漏れ日
+    case slope        = "slope"           // 坂道
     // --- プレミアム ---
     case lighthouse   = "lighthouse"      // 旧: sunset / 水平線 → 灯台と海
     case balcony      = "balcony"         // 旧: urban  / ベランダ
@@ -2495,6 +2497,7 @@ enum BackgroundType: String, CaseIterable, Identifiable {
         case .cafe:         return "cup.and.saucer.fill"
         case .sunlitLeaves: return "leaf"
         case .horizon:      return "house"
+        case .slope:        return "mountain.2.fill"
         case .balcony:      return "building.2.fill"
         case .windmillHill: return "wind"
         case .cherryMirror: return "tree.fill"
@@ -2510,6 +2513,7 @@ extension BackgroundType {
         case .lonePath:     return "bgm_lone_path"
         case .cafe:         return "bgm_cafe"
         case .sunlitLeaves: return "bgm_sunlit_leaves"
+        case .slope:        return "bgm_slope"
         case .horizon:      return "bgm_horizon"
         case .balcony:      return "bgm_balcony"
         case .windmillHill: return "bgm_windmill_hill"
@@ -7798,7 +7802,7 @@ struct CustomMenuView: View {
 extension BackgroundType {
     var isPremiumOnly: Bool {
         switch self {
-        case .horizon, .lonePath, .cafe, .sunlitLeaves:
+        case .horizon, .lonePath, .cafe, .sunlitLeaves, .slope:
             return false
         default:
             return true
@@ -15689,6 +15693,9 @@ struct BubbleSNSView: View {
         case (.cherryMirror, _):      colors = [UIColor(red: 0.90, green: 0.70, blue: 0.75, alpha: 1), UIColor(red: 0.60, green: 0.35, blue: 0.50, alpha: 1)]
         // 一本道
         case (.lonePath, _):          colors = [UIColor(red: 0.85, green: 0.70, blue: 0.45, alpha: 1), UIColor(red: 0.50, green: 0.30, blue: 0.15, alpha: 1)]
+        // 坂道（仮色。画像差し替え後に調整推奨）
+        case (.slope, .night):        colors = [UIColor(red: 0.20, green: 0.22, blue: 0.35, alpha: 1), UIColor(red: 0.10, green: 0.12, blue: 0.22, alpha: 1)]
+        case (.slope, _):             colors = [UIColor(red: 0.70, green: 0.75, blue: 0.65, alpha: 1), UIColor(red: 0.45, green: 0.50, blue: 0.40, alpha: 1)]
         // 水平線（旧「鳥居」）
         case (.horizon, .night):      colors = [UIColor(red: 0.08, green: 0.08, blue: 0.15, alpha: 1), UIColor(red: 0.15, green: 0.12, blue: 0.25, alpha: 1)]
         case (.horizon, _):           colors = [UIColor(red: 0.50, green: 0.55, blue: 0.65, alpha: 1), UIColor(red: 0.30, green: 0.32, blue: 0.40, alpha: 1)]
