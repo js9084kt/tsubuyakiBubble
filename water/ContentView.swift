@@ -17601,7 +17601,7 @@ struct TermsAgreementView: View {
                 stepLabel("\(step) / 4")
             }
             .padding(.horizontal, 20)
-            .padding(.top, max(geo.safeAreaInsets.top, 12))
+            .padding(.top, max(geo.safeAreaInsets.top, 44))
 
             Spacer()
 
@@ -17770,7 +17770,7 @@ struct TermsAgreementView: View {
                 stepLabel("4 / 4")
             }
             .padding(.horizontal, 20)
-            .padding(.top, max(geo.safeAreaInsets.top, 12))
+            .padding(.top, max(geo.safeAreaInsets.top, 44))
 
             Spacer()
 
