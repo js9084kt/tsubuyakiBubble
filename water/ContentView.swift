@@ -17787,7 +17787,8 @@ struct TermsAgreementView: View {
             .padding(.horizontal, 28)
             .opacity(termsAppeared ? 1 : 0)
             .animation(.easeOut(duration: 0.4).delay(0.1), value: termsAppeared)
-            .offset(y: isCompact ? -46 : -62)
+            // カードを更に上に寄せたので、タイトルもそれに合わせて上に
+            .offset(y: isCompact ? -92 : -62)
 
             Color.clear
                 .frame(height: 0)
