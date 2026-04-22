@@ -11796,12 +11796,17 @@ struct BubbleSNSView: View {
     }
 
     private var effectiveOverlapGap: CGFloat {
+        let base: CGFloat
         switch maxBubbleCount {
-        case 10...: return 26
-        case 9:     return 30
-        case 8:     return 36
-        default:    return UIConst.overlapGap + 8
+        case 10...: base = 26
+        case 9:     base = 30
+        case 8:     base = 36
+        default:    base = UIConst.overlapGap + 8  // 42
         }
+        // 小画面ではバブル径を 20% 縮めているため、ギャップも同比率で縮めないと
+        // 相対的に広すぎて placeWithoutOverlap が失敗し、表示個数が減る
+        let shrinkFactor: CGFloat = viewSize.height <= 700 ? 0.70 : 1.0
+        return base * shrinkFactor
     }
 
     @State private var myRecentMessages: [(message: String, timestamp: Date)] = []
