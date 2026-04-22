@@ -7556,7 +7556,7 @@ struct CustomMenuView: View {
 
                                         HStack {
                                             Text(L.randomDailyHint)
-                                                .font(.custom(L.prefersLatinTypography ? "AvenirNext-Regular" : "HiraginoSans-W3", size: 11.5))
+                                                .font(AppFont.body)
                                                 .foregroundStyle(.white.opacity(0.68))
                                             Spacer()
                                         }
@@ -7678,7 +7678,7 @@ struct CustomMenuView: View {
 
                                         HStack {
                                             Text(L.randomDailyHint)
-                                                .font(.custom(L.prefersLatinTypography ? "AvenirNext-Regular" : "HiraginoSans-W3", size: 11.5))
+                                                .font(AppFont.body)
                                                 .foregroundStyle(.white.opacity(0.68))
                                             Spacer()
                                         }
