@@ -31,11 +31,11 @@ service cloud.firestore {
     }
 
     function validTags() {
+      // タグ数の上限はサーバー側では設けず、クライアント側（リワード広告 or
+      // プレミアム）で制御する。サーバは list 型チェックのみ。
       return
-        (!('tags' in request.resource.data) || (
-          request.resource.data.tags is list &&
-          request.resource.data.tags.size() <= 8
-        ));
+        (!('tags' in request.resource.data) ||
+         request.resource.data.tags is list);
     }
 
     function validIsPrivate() {
