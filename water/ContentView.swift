@@ -13,6 +13,7 @@ import UIKit
 import UserNotifications
 import Firebase
 import FirebaseAnalytics
+import FirebaseCrashlytics
 import FirebaseFirestore
 import AVFoundation
 import FirebaseAuth
@@ -141,15 +142,18 @@ private struct CachedBubbleTranslation: Equatable {
 
 enum AnalyticsService {
     static func configure() {
-        Analytics.setUserID(UserManager.shared.userId)
+        let uid = UserManager.shared.userId
+        Analytics.setUserID(uid)
+        Crashlytics.crashlytics().setUserID(uid)
         setAuthState(Auth.auth().currentUser == nil ? "anonymous" : "signed_in")
 #if DEBUG
-        debugLog("[Analytics] configure userId=\(UserManager.shared.userId)")
+        debugLog("[Analytics] configure userId=\(uid)")
 #endif
     }
 
     static func setUserID(_ id: String?) {
         Analytics.setUserID(id)
+        Crashlytics.crashlytics().setUserID(id ?? "")
 #if DEBUG
         debugLog("[Analytics] setUserID=\(id ?? "nil")")
 #endif
@@ -157,8 +161,25 @@ enum AnalyticsService {
 
     static func setAuthState(_ state: String) {
         Analytics.setUserProperty(state, forName: "auth_state")
+        // クラッシュ調査用にも保持（どのユーザー状態で落ちたかを追える）
+        Crashlytics.crashlytics().setCustomValue(state, forKey: "auth_state")
 #if DEBUG
         debugLog("[Analytics] setAuthState=\(state)")
+#endif
+    }
+
+    /// 非致命エラーとして Crashlytics に送る（クラッシュはさせず、管理画面で集計）
+    static func recordNonFatal(_ error: Error, context: [String: Any] = [:]) {
+        var userInfo: [String: Any] = error is NSError ? (error as NSError).userInfo : [:]
+        for (k, v) in context { userInfo[k] = v }
+        let wrapped = NSError(
+            domain: (error as NSError).domain,
+            code: (error as NSError).code,
+            userInfo: userInfo
+        )
+        Crashlytics.crashlytics().record(error: wrapped)
+#if DEBUG
+        debugLog("[Crashlytics] record nonFatal \(wrapped.domain)#\(wrapped.code) \(userInfo)")
 #endif
     }
 
@@ -204,6 +225,25 @@ enum AnalyticsService {
         log("paywall_viewed", parameters: ["source": source])
     }
 
+    /// SwiftUI の View が表示されたタイミングで記録する画面表示イベント。
+    /// Firebase Analytics 標準の screen_view を、パラメータ形式を合わせて発火。
+    static func screenView(_ name: String, params extra: [String: Any] = [:]) {
+        var params: [String: Any] = [
+            AnalyticsParameterScreenName: name,
+            AnalyticsParameterScreenClass: name
+        ]
+        for (k, v) in extra { params[k] = v }
+        log(AnalyticsEventScreenView, parameters: params)
+    }
+
+    /// 背景テーマ変更（手動選択・ランダムボタン・ウィジェット由来など）
+    static func backgroundChanged(to rawValue: String, source: String) {
+        log("background_changed", parameters: [
+            "background": rawValue,
+            "source": source   // "manual", "random_button", "daily_random", "widget_url"
+        ])
+    }
+
     private static func lengthBucket(_ length: Int) -> String {
         switch length {
         case 0..<20: return "0_19"
@@ -212,6 +252,14 @@ enum AnalyticsService {
         case 100..<150: return "100_149"
         default: return "150_plus"
         }
+    }
+}
+
+/// 画面表示イベントを `.onAppear` で記録する View 修飾子。
+/// 使い方: `SomeView().trackScreen("settings")`
+extension View {
+    func trackScreen(_ name: String, params: [String: Any] = [:]) -> some View {
+        self.onAppear { AnalyticsService.screenView(name, params: params) }
     }
 }
 
@@ -585,7 +633,30 @@ struct SignInWithAppleButtonView: View {
         }
 
         if let current = Auth.auth().currentUser, current.isAnonymous {
-            current.link(with: credential, completion: complete)
+            let previousUID = current.uid
+            current.link(with: credential) { result, error in
+                if let nsErr = error as NSError?,
+                   nsErr.code == AuthErrorCode.credentialAlreadyInUse.rawValue {
+                    // Apple ID が既に別 UID に紐付いている。
+                    // 呼び出し側でマージ確認ダイアログ → AccountMergeService を走らせる。
+                    let updatedCred = nsErr.userInfo[AuthErrorUserInfoUpdatedCredentialKey] as? AuthCredential
+                    var merged = nsErr.userInfo
+                    merged["previousUID"] = previousUID
+                    if let uc = updatedCred {
+                        merged["updatedCredential"] = uc
+                    }
+                    merged[NSLocalizedDescriptionKey] = "credentialAlreadyInUse"
+                    let conflictErr = NSError(
+                        domain: "AppleAuthMergeRequired",
+                        code: nsErr.code,
+                        userInfo: merged
+                    )
+                    AuthState.shared.suppressAuthReady = false
+                    onDone?(.failure(conflictErr))
+                } else {
+                    complete(result, error)
+                }
+            }
         } else {
             Auth.auth().signIn(with: credential, completion: complete)
         }
@@ -813,6 +884,7 @@ struct LockScreenView: View {
         // 出た瞬間に閉じる（前画面がキーボード出していても消える）
         .onAppear {
             UIApplication.shared.hideKeyboard()
+            AnalyticsService.screenView("lock_screen")
         }
         // 「キーボードが出そうになったら即消す」バリア
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
@@ -876,8 +948,9 @@ struct PasscodeSetupView: View {
             }
             .padding()
             .navigationTitle(L.passcodeSetup)
-            
+
         }
+        .trackScreen("passcode_setup")
     }
 
     private func onNext() {
@@ -936,6 +1009,8 @@ private enum DefaultsKey {
     static let bubblePeekEnabled = "user_bubblePeekEnabled"
     static let lastPostCardShownAt = "user_lastPostCardShownAt"
     static let reviewForegroundCount = "review_foregroundCount"
+    /// 背景テーマ手動変更の累計回数（リワード広告の表示タイミング判定に使用）
+    static let backgroundChangeCount = "user_backgroundChangeCount"
     static let reviewLastForegroundDate = "review_lastForegroundDate"
     static let reviewCompleted = "review_reviewCompleted"
 }
@@ -1094,6 +1169,14 @@ enum L {
     static var ok: String { "OK" }
     static var remove: String { t(ja: "解除", en: "Remove", [.zhHans: "移除", .zhHant: "移除", .ko: "해제", .es: "Quitar", .fr: "Retirer", .de: "Entfernen", .ptBR: "Remover", .it: "Rimuovi", .th: "เอาออก", .id: "Hapus", .vi: "Gỡ"]) }
     static var retry: String { t(ja: "再試行", en: "Retry", [.zhHans: "重试", .zhHant: "重試", .ko: "다시 시도", .es: "Reintentar", .fr: "Réessayer", .de: "Erneut versuchen", .ptBR: "Tentar novamente", .it: "Riprova", .th: "ลองอีกครั้ง", .id: "Coba lagi", .vi: "Thử lại"]) }
+    static var postFailedTitle: String { t(ja: "投稿できませんでした", en: "Post failed", [.zhHans: "发布失败", .zhHant: "發布失敗", .ko: "게시에 실패했어요", .es: "No se pudo publicar", .fr: "Échec de la publication", .de: "Senden fehlgeschlagen", .ptBR: "Falha ao publicar", .it: "Pubblicazione non riuscita", .th: "โพสต์ไม่สำเร็จ", .id: "Gagal memposting", .vi: "Đăng thất bại"]) }
+    static var postFailedMessage: String { t(ja: "通信できませんでした。しばらくしてもう一度お試しください。", en: "Check your connection and try again.", [.zhHans: "请检查网络后重试。", .zhHant: "請檢查網路後再試。", .ko: "연결을 확인하고 다시 시도해 주세요.", .es: "Comprueba tu conexión e inténtalo de nuevo.", .fr: "Vérifie ta connexion et réessaie.", .de: "Verbindung prüfen und erneut versuchen.", .ptBR: "Verifique sua conexão e tente novamente.", .it: "Controlla la connessione e riprova.", .th: "ตรวจสอบการเชื่อมต่อและลองอีกครั้ง", .id: "Periksa koneksi dan coba lagi.", .vi: "Kiểm tra kết nối và thử lại."]) }
+    static var deleteAccountButton: String { t(ja: "アカウントとデータを削除", en: "Delete Account & Data", [.zhHans: "删除账户与数据", .zhHant: "刪除帳戶與資料", .ko: "계정과 데이터를 삭제", .es: "Eliminar cuenta y datos", .fr: "Supprimer le compte et les données", .de: "Konto und Daten löschen", .ptBR: "Excluir conta e dados", .it: "Elimina account e dati", .th: "ลบบัญชีและข้อมูล", .id: "Hapus akun dan data", .vi: "Xóa tài khoản và dữ liệu"]) }
+    static var deleteAccountConfirmTitle: String { t(ja: "アカウントを削除しますか？", en: "Delete account?", [.zhHans: "要删除账户吗？", .zhHant: "要刪除帳戶嗎？", .ko: "계정을 삭제하시겠습니까?", .es: "¿Eliminar cuenta?", .fr: "Supprimer le compte ?", .de: "Konto löschen?", .ptBR: "Excluir conta?", .it: "Eliminare l'account?", .th: "ลบบัญชีหรือไม่?", .id: "Hapus akun?", .vi: "Xóa tài khoản?"]) }
+    static var deleteAccountConfirmMessage: String { t(ja: "この操作は取り消せません。投稿したバブル、お気に入り、タグがすべて削除されます。サブスク購入状態はApple ID側に残るので再購入は不要です。", en: "This cannot be undone. All your bubbles, favorites, and tags will be deleted. Your subscription remains on your Apple ID and can be restored.", [.zhHans: "此操作不可撤销。你的所有泡泡、收藏和标签将被删除。订阅状态保留在 Apple ID 中，可恢复。", .zhHant: "此操作無法復原。你所有的泡泡、收藏與標籤將被刪除。訂閱狀態會保留在 Apple ID 中，可還原。", .ko: "되돌릴 수 없어요. 모든 버블, 즐겨찾기, 태그가 삭제됩니다. 구독은 Apple ID에 남아 복원할 수 있어요.", .es: "No se puede deshacer. Se eliminarán todas las burbujas, favoritos y etiquetas. La suscripción permanece en tu Apple ID y puede restaurarse.", .fr: "Action irréversible. Toutes tes bulles, favoris et tags seront supprimés. L'abonnement reste lié à ton Apple ID et peut être restauré.", .de: "Nicht rückgängig zu machen. Alle Blasen, Favoriten und Tags werden gelöscht. Das Abo bleibt bei deiner Apple ID und kann wiederhergestellt werden.", .ptBR: "Não pode ser desfeito. Todas as bolhas, favoritos e tags serão excluídos. A assinatura permanece no seu Apple ID e pode ser restaurada.", .it: "Non reversibile. Bolle, preferiti e tag saranno eliminati. L'abbonamento resta sul tuo Apple ID e può essere ripristinato.", .th: "ไม่สามารถย้อนกลับได้ บับเบิล รายการโปรด และแท็กทั้งหมดจะถูกลบ การสมัครสมาชิกยังอยู่ใน Apple ID และสามารถคืนสภาพได้", .id: "Tidak dapat dibatalkan. Semua gelembung, favorit, dan tag akan dihapus. Langganan tetap di Apple ID dan dapat dipulihkan.", .vi: "Không thể hoàn tác. Tất cả bong bóng, yêu thích và thẻ sẽ bị xóa. Đăng ký vẫn còn trên Apple ID và có thể được khôi phục."]) }
+    static var deleteAccountDeleting: String { t(ja: "削除中...", en: "Deleting...", [.zhHans: "删除中...", .zhHant: "刪除中...", .ko: "삭제 중...", .es: "Eliminando...", .fr: "Suppression...", .de: "Wird gelöscht...", .ptBR: "Excluindo...", .it: "Eliminazione...", .th: "กำลังลบ...", .id: "Menghapus...", .vi: "Đang xóa..."]) }
+    static var deleteAccountDone: String { t(ja: "アカウントを削除しました", en: "Account deleted", [.zhHans: "账户已删除", .zhHant: "帳戶已刪除", .ko: "계정을 삭제했어요", .es: "Cuenta eliminada", .fr: "Compte supprimé", .de: "Konto gelöscht", .ptBR: "Conta excluída", .it: "Account eliminato", .th: "ลบบัญชีแล้ว", .id: "Akun dihapus", .vi: "Đã xóa tài khoản"]) }
+    static var deleteAccountFailed: String { t(ja: "アカウント削除に失敗しました。通信を確認してもう一度お試しください。", en: "Failed to delete account. Check your connection and try again.", [.zhHans: "删除账户失败，请检查网络后重试。", .zhHant: "刪除帳戶失敗，請檢查網路後再試。", .ko: "계정 삭제에 실패했어요. 연결을 확인하고 다시 시도해 주세요.", .es: "No se pudo eliminar la cuenta. Comprueba tu conexión e inténtalo de nuevo.", .fr: "Échec de la suppression. Vérifie ta connexion et réessaie.", .de: "Löschen fehlgeschlagen. Verbindung prüfen und erneut versuchen.", .ptBR: "Falha ao excluir. Verifique sua conexão e tente novamente.", .it: "Eliminazione non riuscita. Controlla la connessione e riprova.", .th: "ลบบัญชีไม่สำเร็จ ตรวจสอบการเชื่อมต่อและลองอีกครั้ง", .id: "Gagal menghapus akun. Periksa koneksi dan coba lagi.", .vi: "Xóa tài khoản thất bại. Kiểm tra kết nối và thử lại."]) }
     static var search: String { t(ja: "検索", en: "Search", [.zhHans: "搜索", .zhHant: "搜尋", .ko: "검색", .es: "Buscar", .fr: "Rechercher", .de: "Suchen", .ptBR: "Buscar", .it: "Cerca", .th: "ค้นหา", .id: "Cari", .vi: "Tìm kiếm"]) }
     static var edit: String { t(ja: "編集", en: "Edit", [.zhHans: "编辑", .zhHant: "編輯", .ko: "편집", .es: "Editar", .fr: "Modifier", .de: "Bearbeiten", .ptBR: "Editar", .it: "Modifica", .th: "แก้ไข", .id: "Edit", .vi: "Chỉnh sửa"]) }
     static var block: String { t(ja: "ブロック", en: "Block", [.zhHans: "屏蔽", .zhHant: "封鎖", .ko: "차단", .es: "Bloquear", .fr: "Bloquer", .de: "Blockieren", .ptBR: "Bloquear", .it: "Blocca", .th: "บล็อก", .id: "Blokir", .vi: "Chặn"]) }
@@ -1132,7 +1215,7 @@ enum L {
     static var maxBubbleCount: String { t(ja: "バブル最大表示数", en: "Max Bubble Count", [.zhHans: "泡泡最大数量", .zhHant: "泡泡最大數量", .ko: "최대 버블 수", .es: "Máximo de burbujas", .fr: "Nombre max de bulles", .de: "Max. Blasenanzahl", .ptBR: "Máximo de bolhas", .it: "Numero massimo di bolle", .th: "จำนวนบับเบิลสูงสุด", .id: "Jumlah gelembung maks", .vi: "Số bong bóng tối đa"]) }
     static var maxBubbleCountFree: String { t(ja: "バブルの個数を自由に変更できます", en: "You can freely change the number of bubbles", [.zhHans: "可以自由更改泡泡数量", .zhHant: "可以自由更改泡泡數量", .ko: "버블 수를 자유롭게 변경할 수 있습니다", .es: "Puedes cambiar libremente la cantidad de burbujas", .fr: "Vous pouvez modifier librement le nombre de bulles", .de: "Du kannst die Anzahl der Blasen frei ändern", .ptBR: "Você pode alterar livremente o número de bolhas", .it: "Puoi cambiare liberamente il numero di bolle", .th: "คุณสามารถเปลี่ยนจำนวนบับเบิลได้อย่างอิสระ", .id: "Anda dapat mengubah jumlah gelembung dengan bebas", .vi: "Bạn có thể thay đổi số lượng bong bóng tự do"]) }
     static var maxBubbleCountPremium: String { t(ja: "バブルの表示数を変更するには、プレミアムプランへの登録が必要です。", en: "A premium plan is required to change the bubble count.", [.zhHans: "更改气泡显示数量需要订阅高级方案。", .zhHant: "更改泡泡顯示數量需要訂閱高級方案。", .ko: "버블 표시 수를 변경하려면 프리미엄 플랜이 필요합니다.", .es: "Se requiere un plan premium para cambiar la cantidad de burbujas.", .fr: "Un forfait premium est requis pour changer le nombre de bulles.", .de: "Zum Aendern der Blasenanzahl ist ein Premium-Plan erforderlich.", .ptBR: "E necessario um plano premium para alterar a quantidade de bolhas.", .it: "Per cambiare il numero di bolle e necessario un piano premium.", .th: "ต้องใช้แพลนพรีเมียมเพื่อเปลี่ยนจำนวนบับเบิล", .id: "Paket premium diperlukan untuk mengubah jumlah gelembung.", .vi: "Can goi premium de thay doi so luong bong bong."]) }
-    static var bubblePeek: String { t(ja: "バブルチラ見え（10文字）", en: "Bubble Peek (10 chars)", [.zhHans: "气泡预览（10字）", .zhHant: "泡泡預覽（10字）", .ko: "버블 미리보기(10자)", .es: "Vista previa de burbuja (10 caracteres)", .fr: "Apercu de bulle (10 caracteres)", .de: "Blasenvorschau (10 Zeichen)", .ptBR: "Previa da bolha (10 caracteres)", .it: "Anteprima bolla (10 caratteri)", .th: "แอบดูข้อความในบับเบิล (10 ตัวอักษร)", .id: "Pratinjau gelembung (10 karakter)", .vi: "Xem truoc bong bong (10 ky tu)"]) }
+    static var bubblePeek: String { t(ja: "バブルチラ見え", en: "Bubble Peek", [.zhHans: "气泡预览", .zhHant: "泡泡預覽", .ko: "버블 미리보기", .es: "Vista previa de burbuja", .fr: "Apercu de bulle", .de: "Blasenvorschau", .ptBR: "Previa da bolha", .it: "Anteprima bolla", .th: "แอบดูข้อความในบับเบิล", .id: "Pratinjau gelembung", .vi: "Xem truoc bong bong"]) }
     static var bubblePeekNote: String { t(ja: "バブル内に冒頭10文字を表示します。", en: "Show the first 10 characters inside bubbles.", [.zhHans: "在气泡中显示开头 10 个字符。", .zhHant: "在泡泡中顯示開頭 10 個字元。", .ko: "버블 안에 앞 10자를 표시합니다.", .es: "Muestra los primeros 10 caracteres dentro de la burbuja.", .fr: "Affiche les 10 premiers caracteres dans la bulle.", .de: "Zeigt die ersten 10 Zeichen in der Blase an.", .ptBR: "Mostra os 10 primeiros caracteres dentro da bolha.", .it: "Mostra i primi 10 caratteri all'interno della bolla.", .th: "แสดง 10 ตัวอักษรแรกภายในบับเบิล", .id: "Tampilkan 10 karakter pertama di dalam gelembung.", .vi: "Hien 10 ky tu dau tien ben trong bong bong."]) }
     static var profanityFilterEnable: String { t(ja: "暴言・汚言フィルターを有効にする", en: "Enable profanity filter", [.zhHans: "启用不当词过滤", .zhHant: "啟用不當詞過濾", .ko: "비속어 필터 사용", .es: "Activar filtro de lenguaje ofensivo", .fr: "Activer le filtre anti-grossieretes", .de: "Schimpfwortfilter aktivieren", .ptBR: "Ativar filtro de palavroes", .it: "Attiva filtro volgarita", .th: "เปิดใช้ตัวกรองคำหยาบ", .id: "Aktifkan filter kata kasar", .vi: "Bat bo loc tu tuc"]) }
     static var profanityFilterNote: String { t(ja: "ONにすると、不快な言葉を含む投稿が非表示になります", en: "When ON, posts with offensive language are hidden.", [.zhHans: "开启后，含有冒犯词语的投稿会被隐藏。", .zhHant: "開啟後，含有冒犯字詞的投稿會被隱藏。", .ko: "켜면 불쾌한 표현이 포함된 게시물이 숨겨집니다.", .es: "Al activarlo, se ocultaran las publicaciones con lenguaje ofensivo.", .fr: "Active, les publications contenant un langage offensant seront masquees.", .de: "Wenn aktiviert, werden Beitraege mit anstoessiger Sprache ausgeblendet.", .ptBR: "Quando ativado, postagens com linguagem ofensiva ficam ocultas.", .it: "Quando attivo, i post con linguaggio offensivo vengono nascosti.", .th: "เมื่อเปิด โพสต์ที่มีถ้อยคำไม่เหมาะสมจะถูกซ่อน", .id: "Saat aktif, postingan dengan bahasa ofensif akan disembunyikan.", .vi: "Khi bat, bai dang co ngon tu xuc pham se bi an."]) }
@@ -1286,6 +1369,29 @@ enum L {
         case .en: return "Apple link complete!\n\(count) items transferred."
         }
     }
+
+    // ── マージ確認ダイアログ（別端末で Apple 連携済みのケース） ──
+    static var continueAction: String { t(ja: "続行", en: "Continue", [.zhHans: "继续", .zhHant: "繼續", .ko: "계속", .es: "Continuar", .fr: "Continuer", .de: "Fortfahren", .ptBR: "Continuar", .it: "Continua", .th: "ดำเนินการต่อ", .id: "Lanjutkan", .vi: "Tiếp tục"]) }
+    static var appleLinkMergeTitle: String { t(ja: "このApple IDにはすでにデータがあります", en: "This Apple ID already has data", [.zhHans: "此 Apple ID 已有数据", .zhHant: "此 Apple ID 已有資料", .ko: "이 Apple ID에는 이미 데이터가 있습니다", .es: "Este Apple ID ya tiene datos", .fr: "Cet identifiant Apple possède déjà des données", .de: "Diese Apple-ID enthält bereits Daten", .ptBR: "Este Apple ID já possui dados", .it: "Questo Apple ID ha già dei dati", .th: "Apple ID นี้มีข้อมูลอยู่แล้ว", .id: "Apple ID ini sudah memiliki data", .vi: "Apple ID này đã có dữ liệu"]) }
+    static var appleLinkMergeMessage: String { t(ja: "このApple IDにサインインして、この端末の投稿内容を統合します。続行しますか？", en: "Sign in with this Apple ID and merge this device's posts into the account. Continue?", [.zhHans: "使用此 Apple ID 登录并将本设备的内容合并到该账户。是否继续？", .zhHant: "使用此 Apple ID 登入並將本裝置的內容合併到該帳戶。是否繼續？", .ko: "이 Apple ID로 로그인하여 이 기기의 글을 계정에 통합합니다. 계속할까요?", .es: "Inicia sesión con este Apple ID y combina las publicaciones de este dispositivo en la cuenta. ¿Continuar?", .fr: "Connectez-vous avec cet identifiant Apple et fusionnez les publications de cet appareil dans le compte. Continuer?", .de: "Mit dieser Apple-ID anmelden und die Beiträge dieses Geräts ins Konto übernehmen. Fortfahren?", .ptBR: "Entrar com este Apple ID e mesclar as publicações deste dispositivo na conta. Continuar?", .it: "Accedere con questo Apple ID e unire i post di questo dispositivo all'account. Continuare?", .th: "ลงชื่อเข้าใช้ด้วย Apple ID นี้และรวมเนื้อหาของอุปกรณ์นี้เข้ากับบัญชี ต้องการดำเนินการต่อหรือไม่", .id: "Masuk dengan Apple ID ini dan gabungkan kiriman perangkat ini ke akun. Lanjutkan?", .vi: "Đăng nhập bằng Apple ID này và hợp nhất các bài viết của thiết bị này vào tài khoản. Tiếp tục?"]) }
+    static func appleLinkMergeComplete(count: Int) -> String {
+        switch lang {
+        case .ja: return "Apple連携完了！\nこの端末の\(count)件のデータを統合しました"
+        case .zhHans: return "Apple 连接完成！\n已合并本设备的 \(count) 条数据"
+        case .zhHant: return "Apple 連接完成！\n已合併本裝置的 \(count) 筆資料"
+        case .ko: return "Apple 연동 완료!\n이 기기의 \(count)개 데이터를 통합했습니다"
+        case .es: return "Vinculación con Apple completada\n\(count) elementos de este dispositivo combinados"
+        case .fr: return "Lien Apple terminé\n\(count) éléments de cet appareil fusionnés"
+        case .de: return "Apple-Verknüpfung abgeschlossen\n\(count) Elemente dieses Geräts zusammengeführt"
+        case .ptBR: return "Vinculação com Apple concluída\n\(count) itens deste dispositivo mesclados"
+        case .it: return "Collegamento Apple completato\n\(count) elementi di questo dispositivo uniti"
+        case .th: return "เชื่อมต่อ Apple สำเร็จ\nรวมข้อมูล \(count) รายการของอุปกรณ์นี้แล้ว"
+        case .id: return "Tautan Apple selesai\n\(count) item perangkat ini telah digabungkan"
+        case .vi: return "Liên kết Apple hoàn tất\nĐã hợp nhất \(count) mục từ thiết bị này"
+        case .en: return "Apple link complete!\n\(count) items from this device merged."
+        }
+    }
+    static var appleLinkMergeFailed: String { t(ja: "統合に失敗しました。通信環境を確認して、もう一度お試しください。", en: "Merge failed. Please check your connection and try again.", [.zhHans: "合并失败。请检查网络后重试。", .zhHant: "合併失敗。請檢查網路後重試。", .ko: "통합에 실패했습니다. 연결 상태를 확인한 후 다시 시도해 주세요.", .es: "Error al combinar. Verifica tu conexión e inténtalo de nuevo.", .fr: "Échec de la fusion. Vérifiez votre connexion et réessayez.", .de: "Zusammenführen fehlgeschlagen. Bitte Verbindung prüfen und erneut versuchen.", .ptBR: "Falha ao mesclar. Verifique sua conexão e tente novamente.", .it: "Unione non riuscita. Controlla la connessione e riprova.", .th: "การรวมล้มเหลว โปรดตรวจสอบการเชื่อมต่อและลองอีกครั้ง", .id: "Penggabungan gagal. Periksa koneksi dan coba lagi.", .vi: "Hợp nhất thất bại. Vui lòng kiểm tra kết nối và thử lại."]) }
 
     // ── 利用規約画面 ──
     static var tapBubbleTitle: String { t(ja: "漂うバブルは\n誰かのつぶやき", en: "Bubbles drifting here\nare someone's whisper", [.zhHans: "漂浮的气泡里\n装着某个人的轻语", .zhHant: "漂浮的泡泡裡\n裝著某個人的輕語", .ko: "떠다니는 버블은\n누군가의 속삭임", .es: "Las burbujas que flotan aqui\nson susurros de alguien", .fr: "Les bulles qui derivent ici\nsont les murmures de quelqu'un", .de: "Die treibenden Blasen hier\nsind das Fluestern von jemandem", .ptBR: "As bolhas que flutuam aqui\nsao sussurros de alguem", .it: "Le bolle che fluttuano qui\nsono i sussurri di qualcuno", .th: "บับเบิลที่ลอยอยู่ตรงนี้\nคือเสียงกระซิบของใครบางคน", .id: "Gelembung yang mengapung di sini\nadalah bisikan seseorang", .vi: "Nhung bong bong dang troi o day\nla loi thi tham cua ai do"]) }
@@ -1566,15 +1672,16 @@ enum L {
 
     static func backgroundName(_ type: BackgroundType) -> String {
         switch type {
-        case .sunset: return t(ja: "水平線", en: "Horizon", [.zhHans: "地平线", .zhHant: "地平線", .ko: "수평선", .es: "Horizonte", .fr: "Horizon", .de: "Horizont", .ptBR: "Horizonte", .it: "Orizzonte", .th: "เส้นขอบฟ้า", .id: "Horizon", .vi: "Đường chân trời"])
-        case .desert: return t(ja: "一本道", en: "Lone Road", [.zhHans: "一条路", .zhHant: "一條路", .ko: "외길", .es: "Camino solitario", .fr: "Route solitaire", .de: "Einsame Straße", .ptBR: "Estrada solitária", .it: "Strada solitaria", .th: "ถนนสายเดียว", .id: "Jalan sunyi", .vi: "Con đường đơn độc"])
-        case .beach: return t(ja: "カフェ", en: "Cafe", [.zhHans: "咖啡馆", .zhHant: "咖啡館", .ko: "카페", .es: "Cafe", .fr: "Cafe", .de: "Café", .ptBR: "Café", .it: "Caffè", .th: "คาเฟ่", .id: "Kafe", .vi: "Quan cà phê"])
-        case .forest: return t(ja: "木漏れ日", en: "Sunlit Leaves", [.zhHans: "树影阳光", .zhHant: "樹影陽光", .ko: "나뭇잎 사이 햇살", .es: "Luz entre hojas", .fr: "Lumiere entre les feuilles", .de: "Licht zwischen den Blaettern", .ptBR: "Luz entre folhas", .it: "Luce tra le foglie", .th: "แสงลอดใบไม้", .id: "Cahaya sela daun", .vi: "Nang qua tan la"])
-        case .city: return t(ja: "鳥居", en: "Torii", [.zhHans: "鸟居", .zhHant: "鳥居", .ko: "도리이", .es: "Torii", .fr: "Torii", .de: "Torii", .ptBR: "Torii", .it: "Torii", .th: "โทริอิ", .id: "Torii", .vi: "Cong Torii"])
-        case .urban: return t(ja: "ベランダ", en: "Balcony", [.zhHans: "阳台", .zhHant: "陽台", .ko: "베란다", .es: "Balcon", .fr: "Balcon", .de: "Balkon", .ptBR: "Varanda", .it: "Balcone", .th: "ระเบียง", .id: "Balkon", .vi: "Ban cong"])
-        case .stars: return t(ja: "風車と丘", en: "Windmill Hill", [.zhHans: "风车与山丘", .zhHant: "風車與山丘", .ko: "풍차와 언덕", .es: "Molino y colina", .fr: "Moulin et colline", .de: "Windmuehlenhuegel", .ptBR: "Moinho e colina", .it: "Mulino e collina", .th: "กังหันลมกับเนินเขา", .id: "Kincir dan bukit", .vi: "Coi xay gio va doi"])
-        case .sakura: return t(ja: "桜と水鏡", en: "Cherry and Reflection", [.zhHans: "樱花与水镜", .zhHant: "櫻花與水鏡", .ko: "벚꽃과 수면", .es: "Cerezos y reflejo", .fr: "Cerisiers et reflet", .de: "Kirschblueten und Spiegelung", .ptBR: "Cerejeiras e reflexo", .it: "Ciliegi e riflesso", .th: "ซากุระกับเงาสะท้อนน้ำ", .id: "Sakura dan pantulan", .vi: "Hoa anh dao va mat nuoc"])
-        case .snowycity: return t(ja: "雪と街灯", en: "Snow and Lamp", [.zhHans: "雪与街灯", .zhHant: "雪與街燈", .ko: "눈과 가로등", .es: "Nieve y farol", .fr: "Neige et lampadaire", .de: "Schnee und Strassenlaterne", .ptBR: "Neve e poste de luz", .it: "Neve e lampione", .th: "หิมะกับโคมไฟถนน", .id: "Salju dan lampu jalan", .vi: "Tuyet va den duong"])
+        case .lighthouse:   return t(ja: "灯台と海", en: "Lighthouse and Sea", [.zhHans: "灯塔与海", .zhHant: "燈塔與海", .ko: "등대와 바다", .es: "Faro y mar", .fr: "Phare et mer", .de: "Leuchtturm und Meer", .ptBR: "Farol e mar", .it: "Faro e mare", .th: "ประภาคารและทะเล", .id: "Mercusuar dan laut", .vi: "Hải đăng và biển"])
+        case .lonePath:     return t(ja: "一本道", en: "Lone Road", [.zhHans: "一条路", .zhHant: "一條路", .ko: "외길", .es: "Camino solitario", .fr: "Route solitaire", .de: "Einsame Straße", .ptBR: "Estrada solitária", .it: "Strada solitaria", .th: "ถนนสายเดียว", .id: "Jalan sunyi", .vi: "Con đường đơn độc"])
+        case .cafe:         return t(ja: "カフェ", en: "Cafe", [.zhHans: "咖啡馆", .zhHant: "咖啡館", .ko: "카페", .es: "Cafe", .fr: "Cafe", .de: "Café", .ptBR: "Café", .it: "Caffè", .th: "คาเฟ่", .id: "Kafe", .vi: "Quan cà phê"])
+        case .sunlitLeaves: return t(ja: "木漏れ日", en: "Sunlit Leaves", [.zhHans: "树影阳光", .zhHant: "樹影陽光", .ko: "나뭇잎 사이 햇살", .es: "Luz entre hojas", .fr: "Lumiere entre les feuilles", .de: "Licht zwischen den Blaettern", .ptBR: "Luz entre folhas", .it: "Luce tra le foglie", .th: "แสงลอดใบไม้", .id: "Cahaya sela daun", .vi: "Nang qua tan la"])
+        case .slope:        return t(ja: "坂道", en: "Slope", [.zhHans: "坡道", .zhHant: "坡道", .ko: "언덕길", .es: "Cuesta", .fr: "Pente", .de: "Abhang", .ptBR: "Ladeira", .it: "Pendio", .th: "ทางลาด", .id: "Lereng", .vi: "Dốc"])
+        case .horizon:      return t(ja: "水平線", en: "Horizon", [.zhHans: "地平线", .zhHant: "地平線", .ko: "수평선", .es: "Horizonte", .fr: "Horizon", .de: "Horizont", .ptBR: "Horizonte", .it: "Orizzonte", .th: "เส้นขอบฟ้า", .id: "Horizon", .vi: "Đường chân trời"])
+        case .balcony:      return t(ja: "ベランダ", en: "Balcony", [.zhHans: "阳台", .zhHant: "陽台", .ko: "베란다", .es: "Balcon", .fr: "Balcon", .de: "Balkon", .ptBR: "Varanda", .it: "Balcone", .th: "ระเบียง", .id: "Balkon", .vi: "Ban cong"])
+        case .windmillHill: return t(ja: "風車と丘", en: "Windmill Hill", [.zhHans: "风车与山丘", .zhHant: "風車與山丘", .ko: "풍차와 언덕", .es: "Molino y colina", .fr: "Moulin et colline", .de: "Windmuehlenhuegel", .ptBR: "Moinho e colina", .it: "Mulino e collina", .th: "กังหันลมกับเนินเขา", .id: "Kincir dan bukit", .vi: "Coi xay gio va doi"])
+        case .cherryMirror: return t(ja: "桜と水鏡", en: "Cherry and Reflection", [.zhHans: "樱花与水镜", .zhHant: "櫻花與水鏡", .ko: "벚꽃과 수면", .es: "Cerezos y reflejo", .fr: "Cerisiers et reflet", .de: "Kirschblueten und Spiegelung", .ptBR: "Cerejeiras e reflexo", .it: "Ciliegi e riflesso", .th: "ซากุระกับเงาสะท้อนน้ำ", .id: "Sakura dan pantulan", .vi: "Hoa anh dao va mat nuoc"])
+        case .snowLamp:     return t(ja: "雪と街灯", en: "Snow and Lamp", [.zhHans: "雪与街灯", .zhHant: "雪與街燈", .ko: "눈과 가로등", .es: "Nieve y farol", .fr: "Neige et lampadaire", .de: "Schnee und Strassenlaterne", .ptBR: "Neve e poste de luz", .it: "Neve e lampione", .th: "หิมะกับโคมไฟถนน", .id: "Salju dan lampu jalan", .vi: "Tuyet va den duong"])
         }
     }
 
@@ -1658,11 +1765,11 @@ enum AudioPrefs {
     private static let ud = UserDefaults.standard
 
     static var bgmVolume: Float {
-        get { ud.object(forKey: DefaultsKey.bgmVolume) as? Float ?? 0.2 }
+        get { ud.object(forKey: DefaultsKey.bgmVolume) as? Float ?? 0.8 }
         set { ud.set(newValue, forKey: DefaultsKey.bgmVolume) }
     }
     static var sfxVolume: Float {
-        get { ud.object(forKey: DefaultsKey.sfxVolume) as? Float ?? 0.2 }
+        get { ud.object(forKey: DefaultsKey.sfxVolume) as? Float ?? 0.8 }
         set { ud.set(newValue, forKey: DefaultsKey.sfxVolume) }
     }
     static var bgmMuted: Bool {
@@ -1675,8 +1782,8 @@ enum AudioPrefs {
     }
     static func registerDefaults() {
             UserDefaults.standard.register(defaults: [
-                DefaultsKey.bgmVolume: 0.2,
-                DefaultsKey.sfxVolume: 0.2,
+                DefaultsKey.bgmVolume: 0.8,
+                DefaultsKey.sfxVolume: 0.8,
                 DefaultsKey.bgmMuted:  false,
                 DefaultsKey.sfxMuted:  false,
             ])
@@ -1984,6 +2091,39 @@ final class TagStore: ObservableObject {
             object: nil,
             userInfo: ["tag": tag]
         )
+    }
+
+    /// 投稿側で使われているタグのうち、ライブラリに未登録の名前を自動的に library に追加する。
+    /// 発生原因:
+    ///   - オフライン投稿で bubble だけ先に保存されライブラリ同期が遅延した
+    ///   - アカウント連携・マージ時の同期漏れ
+    ///   - 古いバージョンのアプリで作成された bubbles.tags
+    /// これを放置すると「記憶画面のタグ一覧に出てこないのにバブルにはタグが付く」状態になる。
+    ///
+    /// - Parameter tagNamesFromBubbles: 現在ロード済みのバブル配列から抽出したタグ名の集合。
+    ///   呼び出し側で bubble.tags を全部 flatMap して渡す。
+    func reconcileWithBubbleTags(_ tagNamesFromBubbles: Set<String>) {
+        guard !tagNamesFromBubbles.isEmpty else { return }
+
+        var added: [String] = []
+        let now = Date()
+
+        for raw in tagNamesFromBubbles {
+            guard let normalized = normalize(raw) else { continue }
+            if library.contains(normalized) { continue }
+            // トゥームストーン入りのタグは復活させない（ユーザーが消したものを勝手に戻さない）
+            if deletedTags.contains(normalized) { continue }
+
+            library.append(normalized)
+            tagTimestamps[normalized] = now
+            added.append(normalized)
+        }
+
+        guard !added.isEmpty else { return }
+
+        print("🩹 TagStore: reconciled \(added.count) orphan tag(s) into library: \(added)")
+        persist()
+        syncLibraryToCloudIfPossible()
     }
 
     private func stripTagFromUserBubbles(_ tag: String) {
@@ -2439,15 +2579,18 @@ struct HeartShape: Shape {
 
 // MARK: - 背景タイプ
 enum BackgroundType: String, CaseIterable, Identifiable {
-    case sunset = "水平線"
-    case desert = "一本道"
-    case beach = "カフェ"
-    case forest = "木漏れ日"
-    case city = "鳥居"
-    case urban = "ベランダ"
-    case stars = "風車と丘"
-    case sakura = "桜と水鏡"
-    case snowycity = "雪と街灯"
+    // --- フリー ---
+    case horizon      = "horizon"         // 旧: city   / 鳥居 → 水平線
+    case lonePath     = "lone_path"       // 旧: desert / 一本道
+    case cafe         = "cafe"            // 旧: beach  / カフェ
+    case sunlitLeaves = "sunlit_leaves"   // 旧: forest / 木漏れ日
+    case slope        = "slope"           // 坂道
+    // --- プレミアム ---
+    case lighthouse   = "lighthouse"      // 旧: sunset / 水平線 → 灯台と海
+    case balcony      = "balcony"         // 旧: urban  / ベランダ
+    case windmillHill = "windmill_hill"   // 旧: stars  / 風車と丘
+    case cherryMirror = "cherry_mirror"   // 旧: sakura / 桜と水鏡
+    case snowLamp     = "snow_lamp"       // 旧: snowycity / 雪と街灯
 
     var id: String { rawValue }
 
@@ -2457,58 +2600,33 @@ enum BackgroundType: String, CaseIterable, Identifiable {
 
     var icon: String {
         switch self {
-        case .sunset:     return "sun.max"
-        case .desert:     return "signpost.right"
-        case .beach:      return "cup.and.saucer.fill"
-        case .forest:     return "leaf"
-        case .city:       return "house"
-        case .urban:      return "building.2.fill"
-        case .stars:      return "wind"
-        case .sakura:     return "tree.fill"
-        case .snowycity:  return "snow"
+        case .lighthouse:   return "sun.max"
+        case .lonePath:     return "signpost.right"
+        case .cafe:         return "cup.and.saucer.fill"
+        case .sunlitLeaves: return "leaf"
+        case .horizon:      return "house"
+        case .slope:        return "mountain.2.fill"
+        case .balcony:      return "building.2.fill"
+        case .windmillHill: return "wind"
+        case .cherryMirror: return "tree.fill"
+        case .snowLamp:     return "snow"
         }
     }
 }
 
 extension BackgroundType {
-    static let legacyRawValueMap: [String: BackgroundType] = [
-        "海岸": .sunset,
-        "水平線": .sunset,
-        "砂漠": .desert,
-        "一本道": .desert,
-        "浜辺": .beach,
-        "カフェ": .beach,
-        "森": .forest,
-        "木漏れ日": .forest,
-        "町": .city,
-        "鳥居": .city,
-        "都会": .urban,
-        "ベランダ": .urban,
-        "大空": .stars,
-        "風車と丘": .stars,
-        "桜": .sakura,
-        "桜と水鏡": .sakura,
-        "雪の町": .snowycity,
-        "雪と街灯": .snowycity,
-        "海底": .sunset
-    ]
-
-    static func migrated(from raw: String?) -> BackgroundType? {
-        guard let raw else { return nil }
-        return BackgroundType(rawValue: raw) ?? legacyRawValueMap[raw]
-    }
-
     var bgmFileName: String? {
         switch self {
-        case .forest:     return "bgm_forest"
-        case .sakura:     return "bgm_cave"
-        case .desert:     return "bgm_desert"
-        case .sunset:     return "bgm_sunset"
-        case .stars:      return "bgm_stars"
-        case .snowycity:  return "bgm_snowycity"
-        case .city:       return "bgm_city"
-        case .beach:      return "bgm_beach"       // 🆕
-        case .urban:      return "bgm_urban"       // 🆕
+        case .lighthouse:   return "bgm_lighthouse"
+        case .lonePath:     return "bgm_lone_path"
+        case .cafe:         return "bgm_cafe"
+        case .sunlitLeaves: return "bgm_sunlit_leaves"
+        case .slope:        return "bgm_slope"
+        case .horizon:      return "bgm_horizon"
+        case .balcony:      return "bgm_balcony"
+        case .windmillHill: return "bgm_windmill_hill"
+        case .cherryMirror: return "bgm_cherry_mirror"
+        case .snowLamp:     return "bgm_snow_lamp"
         }
     }
 }
@@ -2595,8 +2713,8 @@ import AVFoundation
 ///   - ミキサ音量が 0 なら再生自体をスキップ
 ///   - 0% 設定時に全 PlayerNode を stop/reset して、すでにキューされた短音も遮断
 final class SFXManager {
-    private let outputCeiling: Float = 0.25
-    private let volumeCurveExponent: Float = 1.85
+    private let outputCeiling: Float = 0.8
+    private let volumeCurveExponent: Float = 1.3
 
     // MARK: - Singleton
     static let shared = SFXManager()
@@ -2835,6 +2953,8 @@ final class SFXManager {
             player.volume = 0.7
         case "menu_click3":                // ★ 新規
             player.volume = 0.8             // ← 好きな値に調整
+        case "ぱっ":                        // つぶやきバブル：デフォ0.8 → さらに+50%（1.2 は 1.0 にクリップされるため実効値 1.0）
+            player.volume = 1.0
         default:
             player.volume = 1.0
         }
@@ -3144,8 +3264,8 @@ import Foundation
 /// - `AudioPrefs.bgmVolume: Float` / `AudioPrefs.bgmMuted: Bool`
 /// - `BackgroundType.bgmFileName: String?` （拡張子無しのファイル名）
 final class BGMManager {
-    private let outputCeiling: Float = 0.25
-    private let volumeCurveExponent: Float = 1.85
+    private let outputCeiling: Float = 0.8
+    private let volumeCurveExponent: Float = 1.3
 
     // MARK: - Singleton
     static let shared = BGMManager()
@@ -3162,7 +3282,7 @@ final class BGMManager {
 
     /// ユーザーが指定した目標音量（0...1）
     /// ミュート中はプレイヤーに反映されません
-    var volume: Float = 0.2 {
+    var volume: Float = 0.8 {
         didSet {
             AudioPrefs.bgmVolume = volume
             guard !isMuted else { return }
@@ -4062,6 +4182,7 @@ private struct EditBubbleSheet: View {
         .onAppear {
             committedEditorText = text
             isAddingTag = !selectedTags.isEmpty
+            AnalyticsService.screenView("edit_bubble_sheet")
         }
     }
 
@@ -4665,7 +4786,9 @@ private struct StatusDashboard: View {
         .onAppear {
             let my = bubbles.filter { $0.isMine }.count
             let liked = likedDocIds.count
+            #if DEBUG
             print("🐛 [Dash] onAppear  uid=\(UserManager.shared.userId)  myPostCount=\(my)  givenLikesCount=\(liked)  total=\(bubbles.count)")
+            #endif
         }
     }
 }
@@ -5171,6 +5294,7 @@ struct DiaryOverlayView: View {
 
     var body: some View {
         AnyView(diaryReactiveLayer)
+        .trackScreen("diary")
         // === カレンダーポップアップ ===
         .overlay {
             if showCalendarPopup {
@@ -7540,7 +7664,7 @@ struct CustomMenuView: View {
 
                                         HStack {
                                             Text(L.randomDailyHint)
-                                                .font(.custom(L.prefersLatinTypography ? "AvenirNext-Regular" : "HiraginoSans-W3", size: 11.5))
+                                                .font(AppFont.body)
                                                 .foregroundStyle(.white.opacity(0.68))
                                             Spacer()
                                         }
@@ -7606,8 +7730,29 @@ struct CustomMenuView: View {
                                                     if locked {
                                                         showSubscribeAlert = true
                                                     } else {
-                                                        isRandomBackground = false
-                                                        clickSpring { backgroundType = bg }
+                                                        // 既に選択中の背景なら再実行しない（広告が誤発火するのを防ぐ）
+                                                        if !isRandomBackground && backgroundType == bg { return }
+
+                                                        let ud = UserDefaults.standard
+                                                        let nextCount = ud.integer(forKey: DefaultsKey.backgroundChangeCount) + 1
+                                                        // 3 回ごとにリワード広告（初回は 3 回目の切替）
+                                                        let shouldShowAd = !isPremium && nextCount % 3 == 0
+
+                                                        let applyChange = {
+                                                            isRandomBackground = false
+                                                            clickSpring { backgroundType = bg }
+                                                            AnalyticsService.backgroundChanged(to: bg.rawValue, source: "manual")
+                                                            ud.set(nextCount, forKey: DefaultsKey.backgroundChangeCount)
+                                                        }
+
+                                                        if shouldShowAd {
+                                                            rewardedAdManager.showAd { earned in
+                                                                if earned { applyChange() }
+                                                                // 未完走はカウンタ据え置き。次タップでまた広告が出る。
+                                                            }
+                                                        } else {
+                                                            applyChange()
+                                                        }
                                                     }
                                                 }
                                             }
@@ -7620,8 +7765,9 @@ struct CustomMenuView: View {
                                                     } else {
                                                         clickSpring {
                                                             isRandomBackground = true
-                                                            let random = BackgroundType.allCases.randomElement() ?? .sunset
+                                                            let random = BackgroundType.allCases.randomElement() ?? .lighthouse
                                                             backgroundType = random
+                                                            AnalyticsService.backgroundChanged(to: random.rawValue, source: "random_button")
                                                         }
                                                     }
                                                 }) {
@@ -7640,7 +7786,7 @@ struct CustomMenuView: View {
 
                                         HStack {
                                             Text(L.randomDailyHint)
-                                                .font(.custom(L.prefersLatinTypography ? "AvenirNext-Regular" : "HiraginoSans-W3", size: 11.5))
+                                                .font(AppFont.body)
                                                 .foregroundStyle(.white.opacity(0.68))
                                             Spacer()
                                         }
@@ -7651,7 +7797,7 @@ struct CustomMenuView: View {
                                         HStack {
                                             Text(L.previewNote)
                                                 .font(AppFont.body)
-                                                .foregroundStyle(.white.opacity(0.9))
+                                                .foregroundStyle(.white.opacity(0.68))
                                             Spacer()
                                         }
                                         .padding(.top, 12)
@@ -7735,20 +7881,7 @@ struct CustomMenuView: View {
     }
 
     // MARK: - 背景アセット名（ベース/フェーズ別）& 画像解決
-    private func baseBackgroundName(for bg: BackgroundType) -> String {
-        switch bg {
-        case .sunset:     return "水平線"
-        case .desert:     return "一本道"
-        case .beach:      return "カフェ"
-        case .forest:     return "木漏れ日"
-        case .city:       return "鳥居"
-        case .urban:      return "ベランダ"
-        case .stars:      return "風車と丘"
-        case .sakura:     return "桜と水鏡"
-        case .snowycity:  return "雪と街灯"
-        }
-    }
-
+    // ベース名（rawValue と同一）は直接 bg.rawValue を使用。
     private func phaseSuffix(_ p: BubbleSNSView.DayPhase) -> String {
         switch p {
         case .morning: return "morning"
@@ -7759,7 +7892,7 @@ struct CustomMenuView: View {
     }
 
     private func phaseImageName(for bg: BackgroundType, phase: BubbleSNSView.DayPhase) -> String {
-        "\(baseBackgroundName(for: bg))_\(phaseSuffix(phase))"
+        "\(bg.rawValue)_\(phaseSuffix(phase))"
     }
 
     /// 指定の背景テーマ×時間帯の画像。無ければベースにフォールバック
@@ -7767,7 +7900,7 @@ struct CustomMenuView: View {
         let name = phaseImageName(for: bg, phase: phase)
         if let ui = UIImage(named: name) {
             return Image(uiImage: ui)
-        } else if let ui = UIImage(named: baseBackgroundName(for: bg)) {
+        } else if let ui = UIImage(named: bg.rawValue) {
             return Image(uiImage: ui)
         } else {
             return Image(systemName: "photo")
@@ -7777,7 +7910,7 @@ struct CustomMenuView: View {
 extension BackgroundType {
     var isPremiumOnly: Bool {
         switch self {
-        case .sunset, .desert, .beach, .forest:
+        case .horizon, .lonePath, .cafe, .sunlitLeaves, .slope:
             return false
         default:
             return true
@@ -8481,9 +8614,10 @@ struct SettingsMenuView: View {
     @ObservedObject private var appLock = AppLockManager.shared
 
     // リセット
-    @State private var showPurgeConfirm = false
-    @State private var isPurging = false
-    @State private var purgeError: String? = nil
+    @State private var showDeleteAccountConfirm = false
+    @State private var isDeletingAccount = false
+    @State private var showDeleteAccountDone = false
+    @State private var showDeleteAccountFailed = false
 
     // アカウント/引き継ぎ
     @StateObject private var authState = AuthState.shared
@@ -8910,7 +9044,7 @@ struct SettingsMenuView: View {
                                 // ===== データ =====
                                 MajorHeader(title: L.data)
 
-                                // データ管理（全リセット）
+                                // データ管理（アカウントとデータを削除）
                                 ExpandableSection(
                                     icon: "trash",
                                     title: L.dataManagement,
@@ -8921,25 +9055,22 @@ struct SettingsMenuView: View {
                                         Spacer()
                                         Button {
                                             SFXManager.shared.playMenuClick()
-                                            showPurgeConfirm = true
+                                            showDeleteAccountConfirm = true
                                         } label: {
                                             HStack(spacing: 8) {
-                                                Image(systemName: "repeat")
-                                                Text(L.resetDiary)
+                                                Image(systemName: "trash")
+                                                Text(L.deleteAccountButton)
                                             }
                                             .padding(.vertical, 10)
                                             .padding(.horizontal, 20)
-                                            .background(Color.white)
-                                            .foregroundColor(.black)
+                                            .background(Color.red.opacity(0.85))
+                                            .foregroundColor(.white)
                                             .cornerRadius(12)
                                         }
                                         .buttonStyle(.plain)
+                                        .disabled(isDeletingAccount)
                                         Spacer()
                                     }
-
-                                    Text(L.resetDiaryNote)
-                                        .font(AppFont.note)
-                                        .foregroundStyle(.white.opacity(0.8))
                                 }
 
                                 ExpandableSection(
@@ -9057,7 +9188,9 @@ struct SettingsMenuView: View {
         .onAppear {
             let my = bubbles.filter { $0.isMine }.count
             let liked = likedDocIds.count
+            #if DEBUG
             print("🐛 [Settings] onAppear  uid=\(UserManager.shared.userId)  myPostCount=\(my)  givenLikesCount=\(liked)  total=\(bubbles.count)")
+            #endif
         }
         
         .onAppear {
@@ -9081,46 +9214,74 @@ struct SettingsMenuView: View {
 
             BGMManager.shared.setMuted(isBGMMuted)
             BGMManager.shared.volume = bgmVolume
+
+            AnalyticsService.screenView("settings")
         }
-        
+
         // パスコード設定
         .sheet(isPresented: $showPasscodeSetup) { PasscodeSetupView() }
-        // 全削除アラート
-        .alert(L.deleteConfirm, isPresented: $showPurgeConfirm) {
+        // アカウント削除: 確認 → 実行 → 結果
+        .alert(L.deleteAccountConfirmTitle, isPresented: $showDeleteAccountConfirm) {
             Button(L.cancel, role: .cancel) { }
-            Button(L.delete, role: .destructive) { purgeAll() }
+            Button(L.delete, role: .destructive) { performAccountDeletion() }
         } message: {
-            Text(L.deleteConfirmMessage)
+            Text(L.deleteAccountConfirmMessage)
         }
-        .alert(L.deleteFailed,
-               isPresented: Binding(get: { purgeError != nil }, set: { _ in purgeError = nil })) {
+        .alert(L.deleteAccountDone, isPresented: $showDeleteAccountDone) {
+            Button(L.ok, role: .cancel) {
+                // 完了後は設定シートを閉じてフレッシュな匿名ユーザー状態に
+                showSettings = false
+                // 少し遅延して新規匿名 sign-in を起動（UI 閉じてから）
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                    ensureAnonymousSignIn()
+                }
+            }
+        }
+        .alert(L.deleteAccountFailed, isPresented: $showDeleteAccountFailed) {
             Button(L.ok, role: .cancel) { }
-        } message: {
-            Text(purgeError ?? "")
+        }
+        .overlay {
+            if isDeletingAccount {
+                ZStack {
+                    Color.black.opacity(0.6).ignoresSafeArea()
+                    VStack(spacing: 12) {
+                        ProgressView().progressViewStyle(.circular).tint(.white)
+                        Text(L.deleteAccountDeleting)
+                            .font(AppFont.body)
+                            .foregroundStyle(.white)
+                    }
+                    .padding(24)
+                    .background(
+                        RoundedRectangle(cornerRadius: 16)
+                            .fill(.ultraThinMaterial)
+                    )
+                }
+                .transition(.opacity)
+            }
         }
         .compositingGroup()
         .transition(.opacity)
     }
     
     // MARK: - Actions
-    private func purgeAll() {
-        guard !isPurging else { return }
-        isPurging = true
-        purgeError = nil
-        let uid = UserManager.shared.userId
-
-        DataPurgeService.purgeAll(for: uid) { result in
+    private func performAccountDeletion() {
+        isDeletingAccount = true
+        AccountDeletionService.deleteAccount { result in
             DispatchQueue.main.async {
-                isPurging = false
+                isDeletingAccount = false
                 switch result {
                 case .success:
-                    NotificationCenter.default.post(name: Notification.Name("diaryPurged"), object: nil)
-                    SFXManager.shared.playMenuClose()
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
-                        showSettings = false
+                    showDeleteAccountDone = true
+                case .failure(let error):
+                    // キャンセル (AppleReauth -999) は静かに戻す
+                    let nsError = error as NSError
+                    if nsError.domain == "AppleReauth" && nsError.code == -999 {
+                        return
                     }
-                case .failure(let err):
-                    purgeError = err.localizedDescription
+                    AnalyticsService.recordNonFatal(error, context: [
+                        "where": "performAccountDeletion"
+                    ])
+                    showDeleteAccountFailed = true
                 }
             }
         }
@@ -9146,6 +9307,14 @@ private struct AccountAndTransferSectionView: View {
     /// ★ Apple連携前のバブルを保存
     @State private var savedBubbles: [Bubble] = []
 
+    /// Apple ID が既に別UIDに紐付いている場合のマージ確認ダイアログ用。
+    @State private var showMergeConfirm = false
+    @State private var pendingMergePreviousUID: String = ""
+    @State private var pendingMergeCredential: AuthCredential? = nil
+    /// handleAppleResult 側で先行取得した payload があれば保持しておき、
+    /// ダイアログ続行時に再取得を省く。nil の場合は runMerge 内で再取得する。
+    @State private var pendingMergePrefetched: AccountMergeService.PendingMergePayload? = nil
+
     let myPostCount: Int
     let givenLikesCount: Int
     let myBubbles: [Bubble]  // ★ 追加: 現在のバブル配列を受け取る
@@ -9165,6 +9334,24 @@ private struct AccountAndTransferSectionView: View {
         .alert(L.notice, isPresented: $showResultAlert) {
             Button(L.ok, role: .cancel) {}
         } message: { Text(resultMessage) }
+        .alert(L.appleLinkMergeTitle, isPresented: $showMergeConfirm) {
+            Button(L.continueAction) {
+                if let cred = pendingMergeCredential {
+                    runMerge(
+                        previousUID: pendingMergePreviousUID,
+                        updatedCredential: cred,
+                        prefetchedPayload: pendingMergePrefetched
+                    )
+                }
+            }
+            Button(L.cancel, role: .cancel) {
+                pendingMergeCredential = nil
+                pendingMergePreviousUID = ""
+                pendingMergePrefetched = nil
+            }
+        } message: {
+            Text(L.appleLinkMergeMessage)
+        }
     }
 
     // MARK: - ステータスカード
@@ -9356,6 +9543,45 @@ private struct AccountAndTransferSectionView: View {
                 return
             }
 
+            // Apple ID が別 UID(=A_anon)に紐付き済み → まず現在の anon 側に
+            // 引き継ぐデータがあるか確認し、空ならダイアログ不要でサイレント再サインイン。
+            // （同一端末でサインアウト → 再サインインしたケースを想定）
+            if nsError.domain == "AppleAuthMergeRequired",
+               let previousUID = nsError.userInfo["previousUID"] as? String,
+               let updatedCredential = nsError.userInfo["updatedCredential"] as? AuthCredential {
+                AccountMergeService.captureLocalData(previousUID: previousUID) { captureResult in
+                    DispatchQueue.main.async {
+                        switch captureResult {
+                        case .success(let payload) where payload.isEmpty:
+                            // データ無し → ダイアログ出さずサイレントで A_anon にサインイン
+                            AuthState.shared.suppressAuthReady = true
+                            self.runMerge(
+                                previousUID: previousUID,
+                                updatedCredential: updatedCredential,
+                                prefetchedPayload: payload
+                            )
+                        case .success(let payload):
+                            // データあり → 確認ダイアログ
+                            self.isProcessing = false
+                            AuthState.shared.suppressAuthReady = false
+                            self.pendingMergePreviousUID = previousUID
+                            self.pendingMergeCredential = updatedCredential
+                            self.pendingMergePrefetched = payload
+                            self.showMergeConfirm = true
+                        case .failure:
+                            // キャプチャ失敗 → 安全側でダイアログ
+                            self.isProcessing = false
+                            AuthState.shared.suppressAuthReady = false
+                            self.pendingMergePreviousUID = previousUID
+                            self.pendingMergeCredential = updatedCredential
+                            self.pendingMergePrefetched = nil
+                            self.showMergeConfirm = true
+                        }
+                    }
+                }
+                return
+            }
+
             // その他のエラー
             DispatchQueue.main.async {
                 AuthState.shared.suppressAuthReady = false
@@ -9363,6 +9589,105 @@ private struct AccountAndTransferSectionView: View {
                 self.resultMessage = "\(L.appleSignInFailed)\n\n\(err.localizedDescription)"
                 self.showResultAlert = true
             }
+        }
+    }
+
+    /// マージ確認 or サイレント再サインインの共通フロー。
+    /// prefetchedPayload が nil の場合は内部で captureLocalData を実行する。
+    /// 1. payload 取得 / 受領
+    /// 2. payload を UserDefaults に退避（checkpoint）
+    /// 3. 旧 UID 配下の Firestore データを削除
+    /// 4. A_anon にサインイン（updatedCredential 使用）
+    /// 5. payload を A_anon として書き戻し
+    /// 6. checkpoint クリア
+    private func runMerge(
+        previousUID: String,
+        updatedCredential: AuthCredential,
+        prefetchedPayload: AccountMergeService.PendingMergePayload?
+    ) {
+        isProcessing = true
+        AuthState.shared.suppressAuthReady = true
+
+        func continueWithPayload(_ payload: AccountMergeService.PendingMergePayload) {
+            AccountMergeService.savePendingPayload(payload)
+
+            AccountMergeService.deletePreviousData(previousUID: previousUID) { deleteResult in
+                switch deleteResult {
+                case .failure(let err):
+                    finishMergeWithError(err, phase: "delete")
+                case .success:
+                    Auth.auth().signIn(with: updatedCredential) { authResult, signInErr in
+                        if let signInErr = signInErr {
+                            finishMergeWithError(signInErr, phase: "signIn")
+                            return
+                        }
+                        guard let newUid = authResult?.user.uid else {
+                            finishMergeWithError(
+                                NSError(domain: "AccountMerge", code: -2,
+                                        userInfo: [NSLocalizedDescriptionKey: "new uid missing"]),
+                                phase: "signIn"
+                            )
+                            return
+                        }
+                        UserManager.shared.setAuthUID(newUid)
+
+                        AccountMergeService.applyPayload(payload, newUID: newUid) { applyResult in
+                            switch applyResult {
+                            case .failure(let err):
+                                finishMergeWithError(err, phase: "apply")
+                            case .success(let bubbleCount):
+                                AccountMergeService.clearPendingPayload()
+                                finishMergeSuccess(bubbleCount: bubbleCount, silent: payload.isEmpty)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if let payload = prefetchedPayload {
+            continueWithPayload(payload)
+        } else {
+            AccountMergeService.captureLocalData(previousUID: previousUID) { captureResult in
+                switch captureResult {
+                case .failure(let err):
+                    finishMergeWithError(err, phase: "capture")
+                case .success(let payload):
+                    continueWithPayload(payload)
+                }
+            }
+        }
+    }
+
+    private func finishMergeSuccess(bubbleCount: Int, silent: Bool = false) {
+        DispatchQueue.main.async {
+            self.isProcessing = false
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            SFXManager.shared.playMenuClick()
+            AuthState.shared.suppressAuthReady = false
+            AuthState.shared.refresh()
+            // サイレント経路（= 旧 UID にデータが無かった）では通常の「連携完了」メッセージ、
+            // マージ経路では件数付きメッセージ。
+            if silent {
+                self.resultMessage = L.appleLinkComplete(count: 0)
+            } else {
+                self.resultMessage = L.appleLinkMergeComplete(count: bubbleCount)
+            }
+            self.showResultAlert = true
+            NotificationCenter.default.post(name: .authReady, object: nil)
+        }
+    }
+
+    private func finishMergeWithError(_ error: Error, phase: String) {
+        AnalyticsService.recordNonFatal(error, context: [
+            "where": "accountMerge",
+            "phase": phase
+        ])
+        DispatchQueue.main.async {
+            self.isProcessing = false
+            AuthState.shared.suppressAuthReady = false
+            self.resultMessage = "\(L.appleLinkMergeFailed)\n\n\(error.localizedDescription)"
+            self.showResultAlert = true
         }
     }
 
@@ -9667,6 +9992,9 @@ final class AuthState: ObservableObject {
             } catch {
                 self.setError(error)
             }
+            // ユーザー固有のローカルデータをクリア（設定系は残す）。
+            // サインアウト後に A_anon のデータがローカルに残って見えるのを防ぐ。
+            Self.clearUserDataOnSignOut()
             // ★ 匿名サインイン完了を待ってから apply を呼ぶ（非同期完了を待つ）
             Auth.auth().signInAnonymously { [weak self] result, error in
                 if let error { self?.setError(error) }
@@ -9677,6 +10005,34 @@ final class AuthState: ObservableObject {
                 self?.apply(Auth.auth().currentUser)
             }
         }
+    }
+
+    /// サインアウト時に消すべきユーザーデータ系キャッシュ。
+    /// 設定（背景、バブル色、同意済みフラグ等）は保持する。
+    private static func clearUserDataOnSignOut() {
+        let defaults = UserDefaults.standard
+
+        // myBubbles キャッシュは userId 毎キーなので prefix 一掃
+        for key in defaults.dictionaryRepresentation().keys {
+            if key.hasPrefix("cached_my_bubbles_v1_") {
+                defaults.removeObject(forKey: key)
+            }
+        }
+
+        // その他ユーザー固有状態
+        let keysToRemove = [
+            "user_seenBubbleIds",                        // 既読バブル
+            "hidden_post_entries",                       // 24h 非表示投稿
+            "private_custom_tag_library_v1",             // タグライブラリ
+            "private_custom_tag_mapping_v1",
+            "private_custom_tag_timestamps_v1",
+            "private_custom_tag_deleted_v1",
+            "private_custom_tag_hidden_post_input_v1",
+        ]
+        for key in keysToRemove { defaults.removeObject(forKey: key) }
+
+        // 未完了 merge checkpoint も念のためクリア
+        AccountMergeService.clearPendingPayload()
     }
 
     /// Apple 連携を解除（unlink）
@@ -9713,6 +10069,12 @@ final class AuthState: ObservableObject {
             // データ移行中は通知を抑制（移行完了後に手動で発行する）
             if !self.suppressAuthReady {
                 NotificationCenter.default.post(name: .authReady, object: nil)
+            }
+
+            // 起動 / 認証状態変化のたびに未完了 merge checkpoint があれば再開。
+            // 前回の Apple Sign In 途中でアプリが終了したケースをリカバリする。
+            if user != nil && !self.suppressAuthReady {
+                AccountMergeService.resumeIfNeeded()
             }
         }
         if Thread.isMainThread { work() } else { DispatchQueue.main.async(execute: work) }
@@ -9947,7 +10309,7 @@ private struct PremiumBannerButton: View {
 
 private struct PremiumPaywallBackdrop: View {
     private var resolvedImage: UIImage? {
-        return UIImage(named: "ベランダ_night") ?? UIImage(named: "ベランダ")
+        return UIImage(named: "balcony_night") ?? UIImage(named: "balcony")
     }
 
     private var overlayColors: [Color] {
@@ -10986,15 +11348,44 @@ struct PostInputSheet: View {
     private let maxTagChars = 20
     private var isSE3: Bool { UIScreen.main.nativeBounds.height <= 1334 }
 
-    /// 直近の使用頻度順にソートしたタグ一覧
+    /// 新規作成タグを「先頭ブースト」する時間窓（10 分）。この時間内に作った
+    /// タグは使用頻度 0 でも先頭近くに置き、作ったばかりのタグを見つけやすくする。
+    private static let recentlyCreatedBoostWindow: TimeInterval = 10 * 60
+
+    /// 直近の使用頻度順にソートしたタグ一覧。
+    /// 並び順: 直近作成（10 分以内・新しい順）→ 使用頻度順 → ライブラリ残り
     private var sortedTagsForInput: [String] {
         let librarySet = Set(tagStore.library)
         let hidden = tagStore.hiddenInPostInput
-        // 頻度順リストにあるライブラリタグを先に
-        var result = recentTagOrder.filter { librarySet.contains($0) }
-        // 頻度順リストにないライブラリタグを末尾に追加
-        let usedSet = Set(result)
-        result.append(contentsOf: tagStore.library.filter { !usedSet.contains($0) })
+        let now = Date()
+
+        // 1) 直近 10 分以内に作成（または再追加）されたタグ。新しい順。
+        let recentlyCreated: [String] = tagStore.library
+            .filter { tag in
+                guard let ts = tagStore.tagTimestamps[tag] else { return false }
+                return now.timeIntervalSince(ts) < Self.recentlyCreatedBoostWindow
+            }
+            .sorted { a, b in
+                let ta = tagStore.tagTimestamps[a] ?? .distantPast
+                let tb = tagStore.tagTimestamps[b] ?? .distantPast
+                return ta > tb
+            }
+
+        var result = recentlyCreated
+        var used = Set(recentlyCreated)
+
+        // 2) 頻度順リストのうちまだ入っていないもの
+        for tag in recentTagOrder where librarySet.contains(tag) && !used.contains(tag) {
+            result.append(tag)
+            used.insert(tag)
+        }
+
+        // 3) 頻度順リストに無いライブラリタグ（使用実績なしの古いタグ）
+        for tag in tagStore.library where !used.contains(tag) {
+            result.append(tag)
+            used.insert(tag)
+        }
+
         // 投稿画面でだけ非表示にしたタグは除外（記憶画面のライブラリには残ったまま）
         return result.filter { !hidden.contains($0) }
     }
@@ -11068,7 +11459,8 @@ struct PostInputSheet: View {
                                                 .font(.custom("ZenMaruGothic-Regular", size: 11))
                                                 .foregroundStyle(.white.opacity(0.56))
 
-                                            FlowLayout(spacing: 6, maxLines: 3) {
+                                            ScrollView(.vertical, showsIndicators: false) {
+                                            FlowLayout(spacing: 6) {
                                                 Button {
                                                     // 上限は「投稿画面に表示されているタグ数」で判定。
                                                     // 投稿画面で非表示にしたタグは枠を消費しない。
@@ -11183,6 +11575,15 @@ struct PostInputSheet: View {
                                                     )
                                                 }
                                             }
+                                            // ScrollView の中身に高さ制約をかける。
+                                            // キーボード表示中はテキスト編集を優先して 80pt に絞り、
+                                            // 非表示時は 150pt までタグ選択エリアを拡張する。
+                                            .frame(
+                                                maxWidth: .infinity,
+                                                alignment: .leading
+                                            )
+                                            }
+                                            .frame(maxHeight: keyboard.height > 0 ? 80 : 150)
                                             .padding(.horizontal, 2)
                                         }
 
@@ -11423,8 +11824,16 @@ private struct TagDropDelegate: DropDelegate {
 // MARK: - AdMob Banner View
 
 struct AdBannerView: UIViewRepresentable {
+    /// 画面幅に合わせた adaptive banner を表示。未指定時は UIScreen から取得。
+    let width: CGFloat
+
+    init(width: CGFloat = UIScreen.main.bounds.width) {
+        self.width = width
+    }
+
     func makeUIView(context: Context) -> BannerView {
-        let banner = BannerView(adSize: AdSizeBanner)
+        let adSize = currentOrientationAnchoredAdaptiveBanner(width: width)
+        let banner = BannerView(adSize: adSize)
         banner.adUnitID = "ca-app-pub-3940256099942544/2934735716"
         banner.backgroundColor = .clear
         banner.isOpaque = false
@@ -11685,6 +12094,12 @@ struct BubbleSNSView: View {
     // ==== State ====
     @State private var bubbles: [Bubble] = []          // タイムライン（自分+他人すべて）
     @State private var initialBubblesLoaded = false    // 初回ロード完了フラグ
+    @State private var showPostFailureAlert = false     // 投稿失敗時のエラーアラート
+
+    // 他人バブルのリアルタイム取り込み用
+    @State private var otherBubblesListener: ListenerRegistration? = nil
+    @State private var otherBubblesPool: [QueryDocumentSnapshot] = []
+    @State private var hasReceivedInitialOthersSnapshot = false
     @State private var bubblesReady = false             // 全バブル配置完了まで非表示
     @State private var appOpacity: Double = 0           // 起動時はバブルをフェードイン表示
     @AppStorage(DefaultsKey.maxBubbleCount) private var maxBubbleCount: Int = 7
@@ -11705,21 +12120,31 @@ struct BubbleSNSView: View {
 
     // 高密度時はサイズ/間隔を自動で詰めて、設定個数を満たしやすくする
     private var effectiveBubbleSizeRange: ClosedRange<CGFloat> {
+        let base: ClosedRange<CGFloat>
         switch maxBubbleCount {
-        case 10...: return 40...64
-        case 9:     return 44...70
-        case 8:     return 48...78
-        default:    return 52...86
+        case 10...: base = 40...64
+        case 9:     base = 44...70
+        case 8:     base = 48...78
+        default:    base = 52...86
         }
+        // 小画面（iPhone SE 系など Height ≤ 700pt）では可動域が縮むため、
+        // バブル径を約 20% 縮めて placeWithoutOverlap の失敗率を下げる
+        let shrinkFactor: CGFloat = viewSize.height <= 700 ? 0.80 : 1.0
+        return (base.lowerBound * shrinkFactor)...(base.upperBound * shrinkFactor)
     }
 
     private var effectiveOverlapGap: CGFloat {
+        let base: CGFloat
         switch maxBubbleCount {
-        case 10...: return 26
-        case 9:     return 30
-        case 8:     return 36
-        default:    return UIConst.overlapGap + 8
+        case 10...: base = 26
+        case 9:     base = 30
+        case 8:     base = 36
+        default:    base = UIConst.overlapGap + 8  // 42
         }
+        // 小画面ではバブル径を 20% 縮めているため、ギャップも同比率で縮めないと
+        // 相対的に広すぎて placeWithoutOverlap が失敗し、表示個数が減る
+        let shrinkFactor: CGFloat = viewSize.height <= 700 ? 0.70 : 1.0
+        return base * shrinkFactor
     }
 
     @State private var myRecentMessages: [(message: String, timestamp: Date)] = []
@@ -12059,10 +12484,11 @@ struct BubbleSNSView: View {
     @State private var viewSize: CGSize = .zero
     @State private var explodingBubbleIDs: Set<UUID> = []
     @State private var fadingInBubbleIDs: Set<UUID> = []
+    @State private var fadingOutBubbleIDs: Set<UUID> = []
     @State private var tappedBubbleScale: CGFloat = 1.0
     @State private var pressingBubbleID: UUID? = nil
     @State private var shapeType: ShapeType = .glossyBubble
-    @State private var backgroundType: BackgroundType = .sunset
+    @State private var backgroundType: BackgroundType = .horizon
     @State private var isRandomShape: Bool = false
     @State private var isRandomBackground: Bool = false
     @State private var selectedBubbleColors: Set<BubbleColor> = [.pastelBlue]
@@ -12128,8 +12554,8 @@ struct BubbleSNSView: View {
     @State private var bubbleTranslationCache: [String: CachedBubbleTranslation] = [:]
     @State private var bubbleTapLock = false
     @State private var myBubbles: [Bubble] = []        // ★自分の日記
-    @State private var bgmVolume: Float = 0.2
-    @State private var sfxVolume: Float = 0.2
+    @State private var bgmVolume: Float = 0.8
+    @State private var sfxVolume: Float = 0.8
     @State private var messageSpeed: MessageSpeed = .normal
     private var isChromeHidden: Bool { showMenu || showSettings || showDiaryOverlay || showInput || showOverlay }
     @State private var likedListener: ListenerRegistration? = nil
@@ -12183,6 +12609,14 @@ struct BubbleSNSView: View {
     @State private var lastPostCardMessage: String = ""
     @State private var lastPostCardTime: String = ""
     @State private var didEnterBackground = false
+    /// バックグラウンドに入った時刻。フォアグラウンド復帰時の再 bootstrap 判定に使う。
+    @State private var backgroundedAt: Date? = nil
+    /// フォアグラウンド復帰時に「この時間を超えた他人バブル」は強制入れ替え対象とする。
+    /// 鮮度重視のため 6 時間で古い扱い（prioritizedDocs の freshUnseenHours と揃える）。
+    private let foregroundStaleBubbleAge: TimeInterval = 6 * 60 * 60
+    /// 短時間のバックグラウンド遷移（通知センター開閉・アプリ切替）で画面が
+    /// 頻繁に入れ替わらないよう、10 分以上の離席に限って復帰時の差し替えを行う。
+    private let foregroundRebuildMinimumBackgroundDuration: TimeInterval = 10 * 60
     @State private var suppressBackgroundPhaseAnimation = false
     private let diaryRemotePageSize = 300
     private let overlayInteractiveDelay: Double = 0.50
@@ -12536,7 +12970,7 @@ struct BubbleSNSView: View {
     }
     /// 選択テーマの「現在の時間帯」の画像名（無ければベースにフォールバック）
     private func backgroundImage(for type: BackgroundType, phase: DayPhase) -> Image {
-        let base = baseBackgroundName(for: type)
+        let base = type.rawValue
         let candidate = "\(base)_\(phaseSuffix(phase))"
         if let ui = UIImage(named: candidate) {
             return Image(uiImage: ui)
@@ -12610,14 +13044,23 @@ struct BubbleSNSView: View {
             shapeType = newShape
         }
         if isRandomBackground && premiumStatus.isPremium {
-            let newBg = BackgroundType.allCases.randomElement() ?? .sunset
+            let newBg = BackgroundType.allCases.randomElement() ?? .lighthouse
             backgroundType = newBg
+            AnalyticsService.backgroundChanged(to: newBg.rawValue, source: "daily_random")
         }
     }
 
+    /// バブル配置エリアの下限 y 座標（= 画面高さ × 可動域比率）。
+    /// 小画面端末（iPhone SE 3rd / 2nd、iPhone 8 等 Height ≤ 700pt）では
+    /// 下部 UI（「つぶやく」ボタン、バナー広告）との重なりを避けるため
+    /// 可動域を上に寄せる。
+    private var bubbleAreaVerticalLimit: CGFloat {
+        let ratio: CGFloat = viewSize.height <= 700 ? 0.52 : 0.62
+        return viewSize.height * ratio
+    }
+
     private func clampYToTopTwoThirds(_ y: CGFloat, size: CGFloat) -> CGFloat {
-        let verticalLimit = viewSize.height * 0.62
-        let maxY = max(UIConst.topPadding, verticalLimit - size/2)
+        let maxY = max(UIConst.topPadding, bubbleAreaVerticalLimit - size/2)
         return min(max(y, UIConst.topPadding), maxY)
     }
 
@@ -12629,7 +13072,7 @@ struct BubbleSNSView: View {
 
     private func makePosition(size: CGFloat) -> CGPoint {
         let radius = size / 2
-        let verticalLimit = viewSize.height * 0.62
+        let verticalLimit = bubbleAreaVerticalLimit
         let yUpper = max(UIConst.topPadding + radius, verticalLimit - radius)
         let xLower = UIConst.sidePadding + radius
         let xUpper = viewSize.width - UIConst.sidePadding - radius
@@ -12714,11 +13157,16 @@ struct BubbleSNSView: View {
 
         for chunk in slice.chunked(into: 10) {
             group.enter()
-            col.whereField(FieldPath.documentID(), in: chunk).getDocuments { snap, err in
-                if let err = err { print("fetchNextLikedPostsPage error:", err) }
-                if let docs = snap?.documents { collected.append(contentsOf: docs) }
-                group.leave()
-            }
+            // isPrivate=false のみ。他ユーザが後から private に切り替えたバブルは
+            // いいね済みでも表示から外す（Firestore ルールが読み取り自体を拒否するため、
+            // 事前に filter しておかないとクエリ全体が失敗する）
+            col.whereField(FieldPath.documentID(), in: chunk)
+                .whereField("isPrivate", isEqualTo: false)
+                .getDocuments { snap, err in
+                    if let err = err { print("fetchNextLikedPostsPage error:", err) }
+                    if let docs = snap?.documents { collected.append(contentsOf: docs) }
+                    group.leave()
+                }
         }
 
         group.notify(queue: .main) {
@@ -12953,6 +13401,7 @@ struct BubbleSNSView: View {
         && !showMenu
         && !showSettings
         && !launchSplashActive
+        && !fadingOutBubbleIDs.contains(bubble.id)
     }
 
     private var hideBackgroundBubbles: Bool {
@@ -13063,7 +13512,8 @@ struct BubbleSNSView: View {
                             radius: bubble.isMine ? 10 : 0)
                     .scaleEffect(pressingBubbleID == bubble.id ? tappedBubbleScale : 1.0)
                     .opacity(explodingBubbleIDs.contains(bubble.id) ? 0 :
-                            fadingInBubbleIDs.contains(bubble.id) ? 0 : 1)
+                            fadingInBubbleIDs.contains(bubble.id) ? 0 :
+                            fadingOutBubbleIDs.contains(bubble.id) ? 0 : 1)
                     .allowsHitTesting(bubbleHitTestable(bubble))
                     .gesture(
                         DragGesture(minimumDistance: 0)
@@ -13137,15 +13587,17 @@ struct BubbleSNSView: View {
                     diaryOverlayLayer
                 }
 
-                // バナー広告（画面下部・中央）
+                // バナー広告（画面下部・adaptive）
+                // 設定・投稿・メニュー・オーバーレイ・日記・プレミアム時は非表示
                 if !showSettings && !showInput && !showMenu && !showOverlay && !showDiaryOverlay && !premiumStatus.isPremium {
                     VStack {
                         Spacer()
-                        //AdBannerView()
-                            .frame(width: 320, height: 50)
-                            .clipped()
+                        GeometryReader { geo in
+                            AdBannerView(width: geo.size.width)
+                                .frame(width: geo.size.width, height: 60)
+                        }
+                        .frame(height: 60)
                     }
-                    .padding(.bottom, 16)
                 }
             }
             .opacity(launchSplashContentOpacity)
@@ -13310,11 +13762,12 @@ struct BubbleSNSView: View {
                     let single: BubbleColor = ud.enumValue(forKey: DefaultsKey.bubbleColor, default: .pastelBlue)
                     selectedBubbleColors = [single]
                 }
-                if let migrated = BackgroundType.migrated(from: ud.string(forKey: DefaultsKey.background)) {
-                    backgroundType = migrated
-                    ud.set(migrated.rawValue, forKey: DefaultsKey.background)
+                if let raw = ud.string(forKey: DefaultsKey.background),
+                   let saved = BackgroundType(rawValue: raw) {
+                    backgroundType = saved
                 } else {
-                    backgroundType = .sunset
+                    backgroundType = .horizon
+                    ud.set(BackgroundType.horizon.rawValue, forKey: DefaultsKey.background)
                 }
                 appendWidgetDebugLog("onAppear loaded background=\(backgroundType.rawValue) stored=\(ud.string(forKey: DefaultsKey.background) ?? "nil")")
                 // ★ 朝フェーズかつ今日未抽選ならランダム再抽選
@@ -13342,6 +13795,9 @@ struct BubbleSNSView: View {
                 // データ監視・初期ロード
                 listenForNewBubbles()
                 fetchMyBubbles()
+                AnalyticsService.screenView("main_timeline", params: [
+                    "background": backgroundType.rawValue
+                ])
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
                     startLikedListener()
                     startBlockedListener()
@@ -13404,6 +13860,7 @@ struct BubbleSNSView: View {
             .onChange(of: scenePhase) { _, newPhase in
                 if newPhase == .background {
                     didEnterBackground = true
+                    backgroundedAt = Date()
                 } else if newPhase == .active {
                     // ← 復帰直後に現在の時間帯を即反映
                     let now = DayPhase.from()
@@ -13420,6 +13877,13 @@ struct BubbleSNSView: View {
                             suppressBackgroundPhaseAnimation = false
                         }
                     }
+                    // 復帰時: 5 秒以上離席していたら「古い他人バブル」だけ差し替え。
+                    // 6 時間を超えたものを強制入れ替え対象にして鮮度を担保する。
+                    if let backgrounded = backgroundedAt,
+                       Date().timeIntervalSince(backgrounded) >= foregroundRebuildMinimumBackgroundDuration {
+                        refreshStaleOtherBubblesOnForeground()
+                    }
+                    backgroundedAt = nil
                 }
             }
             .onChange(of: currentPhrase) { _, newValue in
@@ -13609,10 +14073,16 @@ struct BubbleSNSView: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: .widgetSetBackground)) { note in
                 guard let raw = note.userInfo?["raw"] as? String,
-                      let newBg = BackgroundType.migrated(from: raw) else { return }
+                      let newBg = BackgroundType(rawValue: raw) else { return }
                 backgroundType = newBg
                 UserDefaults.standard.setEnum(newBg, forKey: DefaultsKey.background)
                 updateWidgetData(forcedBackground: newBg)
+                AnalyticsService.backgroundChanged(to: newBg.rawValue, source: "widget_url")
+            }
+            .alert(L.postFailedTitle, isPresented: $showPostFailureAlert) {
+                Button(L.ok, role: .cancel) { }
+            } message: {
+                Text(L.postFailedMessage)
             }
         // バブルoverlay用：通報シート
         .sheet(isPresented: $overlayShowReportSheet) {
@@ -13717,40 +14187,14 @@ struct BubbleSNSView: View {
         }
     }
 
-    // ベース名（テーマ固定）を返す
-    private func baseBackgroundName(for type: BackgroundType) -> String {
-        switch type {
-        case .sunset:     return "水平線"
-        case .desert:     return "一本道"
-        case .beach:      return "カフェ"
-        case .forest:     return "木漏れ日"
-        case .city:       return "鳥居"
-        case .urban:      return "ベランダ"
-        case .stars:      return "風車と丘"
-        case .sakura:     return "桜と水鏡"
-        case .snowycity:  return "雪と街灯"
-        }
-    }
-
-    // Widget側で言語非依存に識別するための安定キー
+    // Widget側で言語非依存に識別するための安定キー（= 新 rawValue と同一）
     private func widgetBackgroundCaseName(for type: BackgroundType) -> String {
-        switch type {
-        case .sunset:    return "sunset"
-        case .forest:    return "forest"
-        case .sakura:    return "sakura"
-        case .desert:    return "desert"
-        case .stars:     return "stars"
-        case .city:      return "city"
-        case .snowycity: return "snowycity"
-        case .beach:     return "beach"
-        case .urban:     return "urban"
-        }
+        return type.rawValue
     }
 
-    // 時間帯（DayPhase）に応じた実画像名を返す：<ベース名>_<suffix>
+    // 時間帯（DayPhase）に応じた実画像名を返す：<rawValue>_<suffix>
     private func backgroundImageName(for type: BackgroundType, phase: DayPhase) -> String {
-        let base = baseBackgroundName(for: type)
-        return "\(base)_\(phase.assetSuffix)"
+        return "\(type.rawValue)_\(phase.assetSuffix)"
     }
     
     // 自分の投稿 + お気に入りした投稿（重複排除）
@@ -14559,6 +15003,18 @@ struct BubbleSNSView: View {
         }
     }
 
+    /// 指定したバブルを fade out させて、完了後にクロージャを呼ぶ。
+    /// 実際に `bubbles` 配列から除去するのは呼び出し側の責務。
+    private func startBubbleFadeOut(for id: UUID, duration: Double = 0.6, onComplete: @escaping () -> Void) {
+        withAnimation(.easeInOut(duration: duration)) {
+            fadingOutBubbleIDs.insert(id)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration) {
+            onComplete()
+            fadingOutBubbleIDs.remove(id)
+        }
+    }
+
     // ==== Typewriter ====
     private func startTypewriter(for message: String) {
         typewriterTask?.cancel()
@@ -14821,25 +15277,15 @@ struct BubbleSNSView: View {
     }
 
     // ==== Firestore ====
-    private var cutoffDate: Date {
-        Calendar.current.date(byAdding: .day, value: -3, to: Date())!
-    }
-
+    /// 他人の公開バブルを最新 300 件取得するクエリ。Snapshot Listener の対象でもある。
+    /// 時間フィルタは廃止（300 件の枠に新しい順で自然に新しいバブルが入る）。
+    /// 古すぎる投稿は自然に枠から押し出されるので鮮度を担保できる。
     private func recentOtherPostsQuery() -> Query {
         let db = Firestore.firestore()
         return db.collection("bubbles")
-            .whereField("timestamp", isGreaterThan: Timestamp(date: cutoffDate))
+            .whereField("isPrivate", isEqualTo: false)
             .order(by: "timestamp", descending: true)
-            .limit(to: 100)
-    }
-
-    // バックフィル用：3日より「前」の投稿
-    private func olderOtherPostsQuery() -> Query {
-        let db = Firestore.firestore()
-        return db.collection("bubbles")
-            .whereField("timestamp", isLessThan: Timestamp(date: cutoffDate))
-            .order(by: "timestamp", descending: true)
-            .limit(to: 100)
+            .limit(to: 300)
     }
 
     // ドキュメントからBubbleを生成し、条件に合うなら返す（自分除外・重なり回避・未表示除外・ブロックユーザー除外）
@@ -14859,23 +15305,91 @@ struct BubbleSNSView: View {
         if HiddenPostsManager.isHidden(docId: odoc) { return nil }
         // 他人の非公開投稿は除外
         if (data["isPrivate"] as? Bool) == true { return nil }
+        // 同じ投稿者の他人バブルが画面内に既定数以上ある場合は後回し
+        // （特定ユーザーがタイムラインを独占するのを防ぐ）
+        let maxPerAuthor = 3
+        let sameAuthorCount = current.filter { !$0.isMine && $0.userId == uid }.count
+        if sameAuthorCount >= maxPerAuthor { return nil }
         return makeDisplayBubble(from: doc, excluding: current)
     }
 
-    private func prioritizedDocsByPreferredLanguage(_ docs: [QueryDocumentSnapshot]) -> [QueryDocumentSnapshot] {
-        let shuffled = docs.shuffled()
-        var preferred: [QueryDocumentSnapshot] = []
-        var others: [QueryDocumentSnapshot] = []
+    /// 「フレッシュ未読」とみなす時間幅（投稿から何時間以内か）。
+    /// これを超えた未読は「古い未読」として既読より前だけど後ろに回す。
+    private var freshUnseenHours: TimeInterval { 6 * 60 * 60 }
 
-        for doc in shuffled {
-            if documentMatchesPreferredLanguage(doc) {
-                preferred.append(doc)
-            } else {
-                others.append(doc)
+    private func prioritizedDocsByPreferredLanguage(_ docs: [QueryDocumentSnapshot]) -> [QueryDocumentSnapshot] {
+        // 6 象限の順序（鮮度優先）:
+        //   1. 未読 × 直近6h  × 優先言語 × top-N シャッフル
+        //   2. 未読 × 直近6h  × 非優先言語 × top-N シャッフル
+        //   3. 未読 × 6h超    × 優先言語 × timestamp 降順
+        //   4. 未読 × 6h超    × 非優先言語 × timestamp 降順
+        //   5. 既読 × 優先言語 × LRU 昇順（しばらく見てないもの優先）
+        //   6. 既読 × 非優先言語 × LRU 昇順
+        //
+        // 「全件既読」になった瞬間に既読リストをリセットして、2 周目以降も
+        // 1 周目と同じ「未読シャッフル」挙動になるようにする。
+        var seen = SeenBubblesManager.seenSet()
+        var seenRank = SeenBubblesManager.seenRank()
+
+        if !docs.isEmpty && docs.allSatisfy({ seen.contains($0.documentID) }) {
+            SeenBubblesManager.clear()
+            seen = []
+            seenRank = [:]
+        }
+
+        let freshCutoff = Date().addingTimeInterval(-freshUnseenHours)
+
+        var freshUnseenPreferred: [QueryDocumentSnapshot] = []
+        var freshUnseenOther: [QueryDocumentSnapshot] = []
+        var staleUnseenPreferred: [QueryDocumentSnapshot] = []
+        var staleUnseenOther: [QueryDocumentSnapshot] = []
+        var seenPreferred: [QueryDocumentSnapshot] = []
+        var seenOther: [QueryDocumentSnapshot] = []
+
+        for doc in docs {
+            let isSeen = seen.contains(doc.documentID)
+            let isPreferred = documentMatchesPreferredLanguage(doc)
+            let isFresh = documentIsFresh(doc, cutoff: freshCutoff)
+            switch (isSeen, isFresh, isPreferred) {
+            case (false, true,  true):  freshUnseenPreferred.append(doc)
+            case (false, true,  false): freshUnseenOther.append(doc)
+            case (false, false, true):  staleUnseenPreferred.append(doc)
+            case (false, false, false): staleUnseenOther.append(doc)
+            case (true,  _,     true):  seenPreferred.append(doc)
+            case (true,  _,     false): seenOther.append(doc)
             }
         }
 
-        return preferred + others
+        // 未読象限: 新しい top N をシャッフル、それ以降は timestamp 降順のまま
+        let unseenShuffleTopN = 10
+        freshUnseenPreferred = shufflePrefix(freshUnseenPreferred, count: unseenShuffleTopN)
+        freshUnseenOther     = shufflePrefix(freshUnseenOther, count: unseenShuffleTopN)
+        // 古い未読はあえてシャッフルせず timestamp 降順のまま（新しい方から消化）
+
+        // 既読象限: LRU 昇順（古くに見たものが先）
+        seenPreferred.sort { (seenRank[$0.documentID] ?? .max) < (seenRank[$1.documentID] ?? .max) }
+        seenOther.sort     { (seenRank[$0.documentID] ?? .max) < (seenRank[$1.documentID] ?? .max) }
+
+        return freshUnseenPreferred
+            + freshUnseenOther
+            + staleUnseenPreferred
+            + staleUnseenOther
+            + seenPreferred
+            + seenOther
+    }
+
+    /// 投稿日時が `cutoff` 以降（=フレッシュ）かどうか判定。
+    /// timestamp が欠けているドキュメントは古い扱い。
+    private func documentIsFresh(_ doc: QueryDocumentSnapshot, cutoff: Date) -> Bool {
+        guard let ts = doc.data()["timestamp"] as? Timestamp else { return false }
+        return ts.dateValue() >= cutoff
+    }
+
+    /// 配列の先頭 count 件だけをシャッフルして返す（後ろは元の順序を維持）。
+    private func shufflePrefix<T>(_ array: [T], count: Int) -> [T] {
+        guard array.count > 1, count > 1 else { return array }
+        let n = min(count, array.count)
+        return Array(array.prefix(n)).shuffled() + Array(array.dropFirst(n))
     }
 
     private func documentMatchesPreferredLanguage(_ doc: QueryDocumentSnapshot) -> Bool {
@@ -14949,6 +15463,10 @@ struct BubbleSNSView: View {
             hasMoreMyDiary = false
             persistMyBubblesCache()
 
+            // 自己修復: bubble.tags に含まれるがタグライブラリに登録されていないタグを補填
+            let tagsFromBubbles = Set(self.myBubbles.flatMap(\.tags))
+            TagStore.shared.reconcileWithBubbleTags(tagsFromBubbles)
+
             // ★ 自分バブルをタイムラインに配置（bubbles 配列に統合）
             let recent = myBubbles.prefix(3).map { (message: $0.message, timestamp: $0.timestamp) }
             myRecentMessages = Array(recent)
@@ -15000,6 +15518,10 @@ struct BubbleSNSView: View {
             hasMoreMyDiary = false
             persistMyBubblesCache()
 
+            // 自己修復: bubble.tags に含まれるがタグライブラリに登録されていないタグを補填
+            let tagsFromBubbles = Set(myBubbles.flatMap(\.tags))
+            TagStore.shared.reconcileWithBubbleTags(tagsFromBubbles)
+
             let recent = myBubbles.prefix(3).map { (message: $0.message, timestamp: $0.timestamp) }
             myRecentMessages = Array(recent)
             myMessageRotationIndex = 0
@@ -15046,74 +15568,183 @@ struct BubbleSNSView: View {
         }
     }
 
+    /// 他人バブルの取得口。初回は listener を起動し、最初の snapshot で画面を
+    /// 初期化する。2 回目以降の snapshot（= 他ユーザーが新規投稿した瞬間など）
+    /// は tryAppendIncomingBubble で自動追加する。
+    /// 既にロード済みの状態で呼ばれた場合は不足分の補充だけ行う。
     private func listenForNewBubbles(forceRebuild: Bool = false) {
-        // 初回ロード済みなら上書きせず、不足分だけ fillOneFromRecentOthers で補充
         if initialBubblesLoaded && !forceRebuild {
             refillChained(remaining: max(0, maxBubbleCount - bubbles.count))
             return
         }
 
+        if forceRebuild {
+            hasReceivedInitialOthersSnapshot = false
+        }
+
+        if otherBubblesListener == nil {
+            startOtherBubblesListener()
+            // listener の初回 snapshot で bootstrapOtherBubblesFromPool() が走る。
+            return
+        }
+
+        // Listener が既に動いていて forceRebuild された場合、
+        // プールにデータがあれば即座に bootstrap を走らせる
+        // （次の snapshot が来るのを待たない）。
+        if forceRebuild, !otherBubblesPool.isEmpty {
+            bootstrapOtherBubblesFromPool()
+            hasReceivedInitialOthersSnapshot = true
+        }
+    }
+
+    /// Firestore への snapshot listener を起動。
+    private func startOtherBubblesListener() {
+        otherBubblesListener?.remove()
+        otherBubblesListener = recentOtherPostsQuery().addSnapshotListener { snapshot, error in
+            if let error = error {
+                print("other bubbles listener error:", error)
+                AnalyticsService.recordNonFatal(error, context: ["where": "otherBubblesListener"])
+                return
+            }
+            guard let snapshot = snapshot else { return }
+
+            let isInitial = !self.hasReceivedInitialOthersSnapshot
+            self.hasReceivedInitialOthersSnapshot = true
+            self.otherBubblesPool = snapshot.documents
+
+            if isInitial {
+                self.bootstrapOtherBubblesFromPool()
+            } else {
+                // 2 回目以降 = サーバ側で何かが変わった。追加分だけを画面に反映。
+                for change in snapshot.documentChanges where change.type == .added {
+                    self.tryAppendIncomingBubble(from: change.document)
+                }
+            }
+        }
+    }
+
+    /// listener の最初の snapshot を受けた時に画面を一括で埋める。
+    /// 従来の「recent → older にフォールバック」の挙動はここで再現する。
+    private func bootstrapOtherBubblesFromPool() {
         var fetched: [Bubble] = []
         var excluding = Set(bubbles.compactMap { $0.docId })
         if let last = lastPoppedDocId {
             excluding.insert(last)
         }
+        // mergeOtherBubbles で自分バブル 1 件が先に追加される前提で、
+        // 他人バブルの枠は maxBubbleCount - 1 に抑える。こうしないと画面上の
+        // 合計が maxBubbleCount を超え、以降の refill で常に「slot 満杯」
+        // 判定となって popした元バブルが復元され続けるループに陥る。
+        let targetCount = max(0, maxBubbleCount - 1)
 
-        // 他人バブルは常に maxBubbleCount まで取得しておく。
-        // 実際の表示数は visibleBubbles 側で maxBubbleCount に厳密制御する。
-        let targetCount = maxBubbleCount
-
-        recentOtherPostsQuery().getDocuments { snapshot, error in
-            if let error = error {
-                print("recent query error:", error)
-                return
+        let docs = prioritizedDocsByPreferredLanguage(otherBubblesPool)
+        for doc in docs {
+            if let b = candidateBubble(from: doc, current: fetched, excluding: excluding) {
+                if profanityFilterEnabled && containsBannedWord(in: b.message) { continue }
+                excluding.insert(doc.documentID)
+                fetched.append(b)
+                if fetched.count >= targetCount { break }
             }
+        }
 
-            let docs = prioritizedDocsByPreferredLanguage(snapshot?.documents ?? [])
-            for doc in docs {
-                if let b = candidateBubble(from: doc, current: fetched, excluding: excluding) {
-                    if profanityFilterEnabled && containsBannedWord(in: b.message) {
-                        continue
-                    }
+        DispatchQueue.main.async {
+            self.mergeOtherBubbles(fetched)
+        }
+    }
 
-                    excluding.insert(doc.documentID)
-                    fetched.append(b)
-                    if fetched.count >= targetCount {
-                        break
-                    }
-                }
+    /// フォアグラウンド復帰時に、画面上の「古い他人バブル」(投稿から6h超)を
+    /// フェードアウトで消して、直後に最新のバブルでフェードイン差し替える。
+    /// 鮮度を保つための再帰。
+    private func refreshStaleOtherBubblesOnForeground() {
+        guard hasReceivedInitialOthersSnapshot else { return }
+        let cutoff = Date().addingTimeInterval(-foregroundStaleBubbleAge)
+
+        // 古くなった他人バブルを特定
+        let stale = bubbles.filter { !$0.isMine && $0.timestamp < cutoff }
+        guard !stale.isEmpty else { return }
+
+        // 現在画面に残る（＝差し替え対象ではない）docId 群を除外セットに
+        var excluding: Set<String> = []
+        for b in bubbles where !stale.contains(where: { $0.id == b.id }) {
+            if let id = b.docId { excluding.insert(id) }
+        }
+        if let last = lastPoppedDocId {
+            excluding.insert(last)
+        }
+
+        // プールから新鮮な候補を先に確保（フェードアウト中に pool が変わる可能性もあるが
+        // 現時点のスナップショットで十分鮮度が高い）
+        let prioritized = prioritizedDocsByPreferredLanguage(otherBubblesPool)
+        var replacements: [Bubble] = []
+        var workingBubbles = bubbles
+        // stale を除去した仮想 current で重複チェック
+        workingBubbles.removeAll { s in stale.contains(where: { $0.id == s.id }) }
+
+        for doc in prioritized {
+            guard replacements.count < stale.count else { break }
+            if excluding.contains(doc.documentID) { continue }
+            guard var b = candidateBubble(from: doc, current: workingBubbles, excluding: excluding) else { continue }
+            if profanityFilterEnabled && containsBannedWord(in: b.message) { continue }
+            // ランダム位置を振り直す
+            let size = CGFloat.random(in: effectiveBubbleSizeRange)
+            let pos = makePosition(size: size)
+            b.size = size
+            b.basePosition = pos
+            b.position = pos
+            if let placed = placeWithoutOverlap(b, against: workingBubbles) {
+                workingBubbles.append(placed)
+                replacements.append(placed)
+                excluding.insert(doc.documentID)
             }
+        }
 
-            // 足りなければバックフィル
-            if fetched.count < targetCount {
-                olderOtherPostsQuery().getDocuments { snap2, err2 in
-                    if let err2 = err2 {
-                        print("older query error:", err2)
-                    }
-                    let docs2 = prioritizedDocsByPreferredLanguage(snap2?.documents ?? [])
-                    for doc in docs2 {
-                        if let b = candidateBubble(from: doc, current: fetched, excluding: excluding) {
-                            if profanityFilterEnabled && containsBannedWord(in: b.message) {
-                                continue
-                            }
+        // 何も取れなかったら何もしない（画面を乱さない）
+        guard !replacements.isEmpty else { return }
 
-                            excluding.insert(doc.documentID)
-                            fetched.append(b)
-                            if fetched.count >= targetCount {
-                                break
-                            }
-                        }
-                    }
+        // 古い方をフェードアウト → 完了後に array から除去 → 新しい方をフェードイン
+        let fadeOutDuration: Double = 0.6
+        let fadeInDelay: Double     = 0.3   // 重ねて少し先に新しい方が現れる
 
-                    DispatchQueue.main.async {
-                        self.mergeOtherBubbles(fetched)
-                    }
-                }
-            } else {
-                DispatchQueue.main.async {
-                    self.mergeOtherBubbles(fetched)
-                }
+        // 新しい候補が確保できた数だけ stale を差し替える（足りなければ一部は残す）
+        let staleToRemove = Array(stale.prefix(replacements.count))
+        for s in staleToRemove {
+            startBubbleFadeOut(for: s.id, duration: fadeOutDuration) {
+                // fade out 完了時に bubbles 配列から除去
+                bubbles.removeAll { $0.id == s.id }
             }
+        }
+
+        // 少し遅らせて新しい方を追加・フェードイン開始
+        DispatchQueue.main.asyncAfter(deadline: .now() + fadeInDelay) {
+            for r in replacements {
+                startBubbleFadeIn(for: r.id)
+                bubbles.append(r)
+            }
+        }
+    }
+
+    /// listener から届いた新規ドキュメントを画面に積む（枠が空いていれば）。
+    private func tryAppendIncomingBubble(from doc: QueryDocumentSnapshot) {
+        // 既に表示中
+        if bubbles.contains(where: { $0.docId == doc.documentID }) { return }
+
+        // 空き枠確認
+        let mineCount = bubbles.filter(\.isMine).count
+        let othersSlot = max(maxBubbleCount - mineCount, 0)
+        let currentOthersCount = bubbles.filter { !$0.isMine }.count
+        guard currentOthersCount < othersSlot else { return }
+
+        var excluding = Set(bubbles.compactMap { $0.docId })
+        if let last = lastPoppedDocId {
+            excluding.insert(last)
+        }
+
+        guard let b = candidateBubble(from: doc, current: bubbles, excluding: excluding) else { return }
+        if profanityFilterEnabled && containsBannedWord(in: b.message) { return }
+
+        DispatchQueue.main.async {
+            self.startBubbleFadeIn(for: b.id)
+            self.bubbles.append(b)
         }
     }
 
@@ -15127,8 +15758,9 @@ struct BubbleSNSView: View {
     ) {
         let db = Firestore.firestore()
         db.collection("bubbles")
+            .whereField("isPrivate", isEqualTo: false)
             .order(by: "timestamp", descending: true)
-            .limit(to: 200)
+            .limit(to: 300)
             .getDocuments { snapshot, error in
                 if let error = error {
                     print("fallback fetch error:", error)
@@ -15179,15 +15811,8 @@ struct BubbleSNSView: View {
             }
         }
 
-        // 複数の query を順に試す構成
         attemptFetch(from: recentOtherPostsQuery()) {
-            if fetched.count < UIConst.targetTimelineCount {
-                attemptFetch(from: olderOtherPostsQuery()) {
-                    self.bubbles = fetched
-                }
-            } else {
-                self.bubbles = fetched
-            }
+            self.bubbles = fetched
         }
     }
     private func uploadInitialMessagesToFirestore() {
@@ -15388,8 +16013,7 @@ struct BubbleSNSView: View {
             defaults?.removeObject(forKey: "widget_latestBubble")
             defaults?.removeObject(forKey: "widget_randomBubble")
         }
-        let bgBaseName = baseBackgroundName(for: effectiveBg)
-        defaults?.set(bgBaseName, forKey: "widget_backgroundType")
+        defaults?.set(effectiveBg.rawValue, forKey: "widget_backgroundType")
         defaults?.set(effectiveBg.rawValue, forKey: "widget_backgroundRawType")
         defaults?.set(widgetBackgroundCaseName(for: effectiveBg), forKey: "widget_backgroundCase")
         defaults?.set(shapeRaw, forKey: "widget_shapeType")
@@ -15404,7 +16028,7 @@ struct BubbleSNSView: View {
             colorName: currentMyBubble?.bubbleColorType.rawValue ?? "スカイブルー",
             shapeType: shapeRaw,
             tailLeft: currentMyBubble?.tailLeft ?? true,
-            backgroundTheme: bgBaseName,
+            backgroundTheme: effectiveBg.rawValue,
             backgroundRawType: effectiveBg.rawValue,
             backgroundCase: widgetBackgroundCaseName(for: effectiveBg),
             refreshToken: refreshToken,
@@ -15508,16 +16132,10 @@ struct BubbleSNSView: View {
     private func resolvedWidgetBackgroundImage(for bg: BackgroundType? = nil) -> UIImage {
         let effectiveBg = bg ?? backgroundType
         let phase = DayPhase.from()
-        let base = baseBackgroundName(for: effectiveBg)
-        let raw = effectiveBg.rawValue
-        let legacyBase = (effectiveBg == .sunset) ? "海" : raw
+        let base = effectiveBg.rawValue
         let candidates = [
             "\(base)_\(phaseSuffix(phase))",
-            "\(legacyBase)_\(phaseSuffix(phase))",
-            "\(raw)_\(phaseSuffix(phase))",
-            base,
-            legacyBase,
-            raw
+            base
         ]
         for c in candidates {
             if let img = UIImage(named: c) {
@@ -15531,30 +16149,33 @@ struct BubbleSNSView: View {
     private func fallbackWidgetBackgroundImage(for type: BackgroundType, phase: DayPhase) -> UIImage {
         let colors: [UIColor]
         switch (type, phase) {
-        // 水平線
-        case (.sunset, .morning): colors = [UIColor(red: 0.60, green: 0.75, blue: 0.90, alpha: 1), UIColor(red: 0.85, green: 0.70, blue: 0.50, alpha: 1)]
-        case (.sunset, .daytime): colors = [UIColor(red: 0.30, green: 0.60, blue: 0.85, alpha: 1), UIColor(red: 0.15, green: 0.40, blue: 0.70, alpha: 1)]
-        case (.sunset, .evening): colors = [UIColor(red: 0.85, green: 0.40, blue: 0.30, alpha: 1), UIColor(red: 0.20, green: 0.15, blue: 0.35, alpha: 1)]
-        case (.sunset, .night):   colors = [UIColor(red: 0.05, green: 0.08, blue: 0.20, alpha: 1), UIColor(red: 0.10, green: 0.15, blue: 0.35, alpha: 1)]
+        // 灯台と海
+        case (.lighthouse, .morning): colors = [UIColor(red: 0.60, green: 0.75, blue: 0.90, alpha: 1), UIColor(red: 0.85, green: 0.70, blue: 0.50, alpha: 1)]
+        case (.lighthouse, .daytime): colors = [UIColor(red: 0.30, green: 0.60, blue: 0.85, alpha: 1), UIColor(red: 0.15, green: 0.40, blue: 0.70, alpha: 1)]
+        case (.lighthouse, .evening): colors = [UIColor(red: 0.85, green: 0.40, blue: 0.30, alpha: 1), UIColor(red: 0.20, green: 0.15, blue: 0.35, alpha: 1)]
+        case (.lighthouse, .night):   colors = [UIColor(red: 0.05, green: 0.08, blue: 0.20, alpha: 1), UIColor(red: 0.10, green: 0.15, blue: 0.35, alpha: 1)]
         // 風車と丘
-        case (.stars, .night):    colors = [UIColor(red: 0.02, green: 0.02, blue: 0.10, alpha: 1), UIColor(red: 0.08, green: 0.06, blue: 0.20, alpha: 1)]
-        case (.stars, _):         colors = [UIColor(red: 0.40, green: 0.60, blue: 0.90, alpha: 1), UIColor(red: 0.20, green: 0.35, blue: 0.70, alpha: 1)]
+        case (.windmillHill, .night): colors = [UIColor(red: 0.02, green: 0.02, blue: 0.10, alpha: 1), UIColor(red: 0.08, green: 0.06, blue: 0.20, alpha: 1)]
+        case (.windmillHill, _):      colors = [UIColor(red: 0.40, green: 0.60, blue: 0.90, alpha: 1), UIColor(red: 0.20, green: 0.35, blue: 0.70, alpha: 1)]
         // 木漏れ日
-        case (.forest, _):        colors = [UIColor(red: 0.10, green: 0.30, blue: 0.15, alpha: 1), UIColor(red: 0.05, green: 0.15, blue: 0.10, alpha: 1)]
+        case (.sunlitLeaves, _):      colors = [UIColor(red: 0.10, green: 0.30, blue: 0.15, alpha: 1), UIColor(red: 0.05, green: 0.15, blue: 0.10, alpha: 1)]
         // 桜と水鏡
-        case (.sakura, _):        colors = [UIColor(red: 0.90, green: 0.70, blue: 0.75, alpha: 1), UIColor(red: 0.60, green: 0.35, blue: 0.50, alpha: 1)]
+        case (.cherryMirror, _):      colors = [UIColor(red: 0.90, green: 0.70, blue: 0.75, alpha: 1), UIColor(red: 0.60, green: 0.35, blue: 0.50, alpha: 1)]
         // 一本道
-        case (.desert, _):        colors = [UIColor(red: 0.85, green: 0.70, blue: 0.45, alpha: 1), UIColor(red: 0.50, green: 0.30, blue: 0.15, alpha: 1)]
-        // 鳥居
-        case (.city, .night):     colors = [UIColor(red: 0.08, green: 0.08, blue: 0.15, alpha: 1), UIColor(red: 0.15, green: 0.12, blue: 0.25, alpha: 1)]
-        case (.city, _):          colors = [UIColor(red: 0.50, green: 0.55, blue: 0.65, alpha: 1), UIColor(red: 0.30, green: 0.32, blue: 0.40, alpha: 1)]
+        case (.lonePath, _):          colors = [UIColor(red: 0.85, green: 0.70, blue: 0.45, alpha: 1), UIColor(red: 0.50, green: 0.30, blue: 0.15, alpha: 1)]
+        // 坂道（仮色。画像差し替え後に調整推奨）
+        case (.slope, .night):        colors = [UIColor(red: 0.20, green: 0.22, blue: 0.35, alpha: 1), UIColor(red: 0.10, green: 0.12, blue: 0.22, alpha: 1)]
+        case (.slope, _):             colors = [UIColor(red: 0.70, green: 0.75, blue: 0.65, alpha: 1), UIColor(red: 0.45, green: 0.50, blue: 0.40, alpha: 1)]
+        // 水平線（旧「鳥居」）
+        case (.horizon, .night):      colors = [UIColor(red: 0.08, green: 0.08, blue: 0.15, alpha: 1), UIColor(red: 0.15, green: 0.12, blue: 0.25, alpha: 1)]
+        case (.horizon, _):           colors = [UIColor(red: 0.50, green: 0.55, blue: 0.65, alpha: 1), UIColor(red: 0.30, green: 0.32, blue: 0.40, alpha: 1)]
         // 雪と街灯
-        case (.snowycity, _):     colors = [UIColor(red: 0.75, green: 0.82, blue: 0.90, alpha: 1), UIColor(red: 0.40, green: 0.50, blue: 0.65, alpha: 1)]
+        case (.snowLamp, _):          colors = [UIColor(red: 0.75, green: 0.82, blue: 0.90, alpha: 1), UIColor(red: 0.40, green: 0.50, blue: 0.65, alpha: 1)]
         // カフェ
-        case (.beach, _):         colors = [UIColor(red: 0.55, green: 0.75, blue: 0.85, alpha: 1), UIColor(red: 0.30, green: 0.50, blue: 0.65, alpha: 1)]
+        case (.cafe, _):              colors = [UIColor(red: 0.55, green: 0.75, blue: 0.85, alpha: 1), UIColor(red: 0.30, green: 0.50, blue: 0.65, alpha: 1)]
         // ベランダ
-        case (.urban, .night):    colors = [UIColor(red: 0.05, green: 0.05, blue: 0.12, alpha: 1), UIColor(red: 0.12, green: 0.10, blue: 0.22, alpha: 1)]
-        case (.urban, _):         colors = [UIColor(red: 0.40, green: 0.42, blue: 0.50, alpha: 1), UIColor(red: 0.20, green: 0.22, blue: 0.30, alpha: 1)]
+        case (.balcony, .night):      colors = [UIColor(red: 0.05, green: 0.05, blue: 0.12, alpha: 1), UIColor(red: 0.12, green: 0.10, blue: 0.22, alpha: 1)]
+        case (.balcony, _):           colors = [UIColor(red: 0.40, green: 0.42, blue: 0.50, alpha: 1), UIColor(red: 0.20, green: 0.22, blue: 0.30, alpha: 1)]
         default: colors = [UIColor(red: 0.10, green: 0.15, blue: 0.30, alpha: 1), UIColor(red: 0.05, green: 0.08, blue: 0.20, alpha: 1)]
         }
 
@@ -15621,8 +16242,8 @@ struct BubbleSNSView: View {
                 // つぶやきカウンターをインクリメント
                 postCount += 1
 
-                // 3回のつぶやきごとにインタースティシャル広告を表示
-                if !premiumStatus.isPremium, postCount % 3 == 0 {
+                // 5回のつぶやきごとにインタースティシャル広告を表示
+                if !premiumStatus.isPremium, postCount % 5 == 0 {
                     // 少し遅延させて広告を表示（UX向上）
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                         Task { @MainActor in
@@ -15635,10 +16256,16 @@ struct BubbleSNSView: View {
                 // 失敗時のHapticフィードバック
                 HapticManager.error()
                 print("save error:", error)
+                AnalyticsService.recordNonFatal(error, context: [
+                    "where": "addBubble",
+                    "messageLen": message.count
+                ])
                 if let idx = myBubbles.firstIndex(where: { $0.id == pending.id }) {
                     withAnimation { myBubbles.remove(at: idx) }
                 }
                 persistMyBubblesCache()
+                // ユーザーにも失敗を伝える（ネットワーク断時に無音で消えるのを防ぐ）
+                showPostFailureAlert = true
             }
         }
     }
@@ -15773,7 +16400,11 @@ struct BubbleSNSView: View {
         }
 
         AnalyticsService.bubbleOpened(isMine: false)
-        if let id = bubble.docId { lastPoppedDocId = id }
+        if let id = bubble.docId {
+            lastPoppedDocId = id
+            // 既読として記録（次回以降の表示優先度を下げるため）
+            SeenBubblesManager.markSeen(docId: id)
+        }
         selectedBubble = bubble
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
@@ -15794,22 +16425,41 @@ struct BubbleSNSView: View {
     /// 自分バブルを「他バブルと重ならず、かつ見た目が必ず変わる」ように再配置
     private func relocateMyBubble(_ bubble: Bubble, message: String, docId: String?, timestamp: Date) -> Bubble {
         let others = bubbles.filter { $0.id != bubble.id }
+        let oldPos = bubble.basePosition
+        // 「動いた感」を出すため、前回位置から画面幅の 40% 以上離れた位置を優先採用する。
+        // 見つからなければ距離要件を緩和してリトライ。
+        let minMoveDistance = max(viewSize.width * 0.40, 120)
 
-        // 複数回試行して重ならない位置を探す
-        for _ in 0..<30 {
-            let size = CGFloat.random(in: effectiveBubbleSizeRange)
-            let pos = makePosition(size: size)
-            var candidate = createBubble(position: pos, size: size, message: message, isMine: true)
-            candidate.docId = docId
-            candidate.timestamp = timestamp
-            candidate.tailLeft = Bool.random()
-            candidate.bubbleColorType = BubbleColor.randomFrom(selectedBubbleColors)
-            if let placed = placeWithoutOverlap(candidate, against: others) {
-                return placed
+        func makeCandidate(requireFarFrom oldPos: CGPoint?, minDist: CGFloat) -> Bubble? {
+            for _ in 0..<30 {
+                let size = CGFloat.random(in: effectiveBubbleSizeRange)
+                let pos = makePosition(size: size)
+                if let oldPos {
+                    let dist = hypot(pos.x - oldPos.x, pos.y - oldPos.y)
+                    if dist < minDist { continue }
+                }
+                var candidate = createBubble(position: pos, size: size, message: message, isMine: true)
+                candidate.docId = docId
+                candidate.timestamp = timestamp
+                candidate.tailLeft = Bool.random()
+                candidate.bubbleColorType = BubbleColor.randomFrom(selectedBubbleColors)
+                if let placed = placeWithoutOverlap(candidate, against: others) {
+                    return placed
+                }
             }
+            return nil
         }
 
-        // フォールバック: 最後の候補をそのまま返す
+        // 1st: 離れた位置を要求
+        if let placed = makeCandidate(requireFarFrom: oldPos, minDist: minMoveDistance) {
+            return placed
+        }
+        // 2nd: 距離要件を撤廃して再挑戦
+        if let placed = makeCandidate(requireFarFrom: nil, minDist: 0) {
+            return placed
+        }
+
+        // フォールバック: 重なり無視で位置だけ別ランダムに
         let size = CGFloat.random(in: effectiveBubbleSizeRange)
         let pos = makePosition(size: size)
         var fallback = createBubble(position: pos, size: size, message: message, isMine: true)
@@ -15981,6 +16631,9 @@ struct BubbleSNSView: View {
         else { return nil }
 
         let tryCount = 28
+        // 前回配置と近い位置が選ばれた場合の予備（位置違いが見つからなくても最後は返す）
+        var fallbackPlaced: Bubble? = nil
+
         for _ in 0..<tryCount {
             let size = CGFloat.random(in: effectiveBubbleSizeRange)
             let pos  = makePosition(size: size)
@@ -15991,16 +16644,27 @@ struct BubbleSNSView: View {
             guard let placed = placeWithoutOverlap(b, against: current) else { continue }
             b = placed
 
+            // 前回の配置と近ければ別候補を試す（ただし見つからなくても諦めない）
             if let last = lastLayoutByDocId[b.docId ?? ""] {
                 let dist = hypot(last.pos.x - b.basePosition.x, last.pos.y - b.basePosition.y)
                 let sizeDiff = abs(last.size - b.size)
                 let minDist: CGFloat = max(24, b.size * 0.35)
                 let minSize: CGFloat = 10
                 if dist < minDist || sizeDiff < minSize {
+                    if fallbackPlaced == nil { fallbackPlaced = b }
                     continue
                 }
             }
 
+            lastLayoutByDocId[b.docId ?? ""] = (b.basePosition, b.size)
+            return b
+        }
+
+        // 28 回試しても前回と十分離れた位置が見つからなかった場合も、
+        // placeWithoutOverlap は通った位置は採用する。ここで nil を返すと
+        // 呼び出し側 (candidateBubble → fillOneFromRecentOthers) で候補扱いから
+        // 外れ、タイムラインが「popした bubble を復元」するループに入ってしまうため。
+        if let b = fallbackPlaced {
             lastLayoutByDocId[b.docId ?? ""] = (b.basePosition, b.size)
             return b
         }
@@ -16021,52 +16685,24 @@ struct BubbleSNSView: View {
             excluding.insert(last)
         }
 
-        // NGワードをフィルタリングしつつ1件補充
-        func tryPick(from query: Query, then: @escaping (Bool) -> Void) {
-            query.getDocuments { snapshot, error in
-                if let error = error {
-                    print("refill error:", error)
-                    onAdded?(nil)
-                    then(false)
-                    return
-                }
+        // Listener が保持しているプール（最新 100 件）から 1 件選ぶ。
+        // 未読優先 × timestamp 降順で並んでいるため、条件に合う最初の 1 件を採用。
+        let sortedPool = prioritizedDocsByPreferredLanguage(otherBubblesPool)
+        for doc in sortedPool {
+            guard let b = candidateBubble(from: doc, current: bubbles, excluding: excluding) else { continue }
+            if profanityFilterEnabled && containsBannedWord(in: b.message) { continue }
 
-                let docs = prioritizedDocsByPreferredLanguage(snapshot?.documents ?? [])
-
-                for doc in docs {
-                    guard let b = candidateBubble(from: doc, current: bubbles, excluding: excluding) else { continue }
-
-                    // NGワードチェック
-                    if profanityFilterEnabled && containsBannedWord(in: b.message) {
-                        continue
-                    }
-
-                    excluding.insert(doc.documentID)
-                    DispatchQueue.main.async {
-                        // 常にフェードインで出現させる
-                        self.startBubbleFadeIn(for: b.id)
-                        self.bubbles.append(b)
-                        onAdded?(b)
-                        then(true)
-                    }
-                    return
-                }
-
-                // 条件に合うものが見つからなかった
-                then(false)
+            excluding.insert(doc.documentID)
+            DispatchQueue.main.async {
+                self.startBubbleFadeIn(for: b.id)
+                self.bubbles.append(b)
+                onAdded?(b)
             }
+            return
         }
 
-        // recent → older を試す
-        tryPick(from: recentOtherPostsQuery()) { ok in
-            if !ok {
-                tryPick(from: olderOtherPostsQuery()) { okOlder in
-                    if !okOlder {
-                        onAdded?(nil)
-                    }
-                }
-            }
-        }
+        // プールから選べなかった = 表示可能なバブルが現在存在しない。
+        onAdded?(nil)
     }
 
     private func fetchOneRecentOtherBubble(
@@ -16516,11 +17152,28 @@ final class UserManager {
         self.authUID = uid
         AnalyticsService.setUserID(userId)
         AnalyticsService.setAuthState("signed_in")
+        syncPurchasesLogin()
     }
     func clearAuthUID() {
         self.authUID = nil
         AnalyticsService.setUserID(userId)
         AnalyticsService.setAuthState("anonymous")
+        syncPurchasesLogin()
+    }
+
+    /// RevenueCat に現在の userId（= 認証後は Firebase Auth UID、それ以前は
+    /// 端末ローカル UUID）をログインさせる。同じ userId で複数端末に跨る
+    /// ユーザーのプレミアム状態を正しく復元させるのに必要。
+    private func syncPurchasesLogin() {
+        let id = userId
+        Purchases.shared.logIn(id) { _, _, error in
+            if let error = error {
+                AnalyticsService.recordNonFatal(error, context: [
+                    "where": "UserManager.syncPurchasesLogin",
+                    "userIdLen": id.count
+                ])
+            }
+        }
     }
 
     /// Firestoreの userId として使うID（認証uidがあればそれを使う）
@@ -16572,6 +17225,27 @@ enum MigrationService {
             }
         }
 
+        /// 汎用: users/{oldId}/{subcol} のドキュメントを新 UID 側にコピーしつつ
+        /// 旧側を削除する。subcollection の再帰ページングにも対応。
+        func migrateSubcollection(_ subcolName: String,
+                                  done: @escaping (Result<Void, Error>) -> Void) {
+            let oldCol = db.collection("users").document(oldId).collection(subcolName)
+            let newCol = db.collection("users").document(uid).collection(subcolName)
+            oldCol.limit(to: 500).getDocuments { snap, err in
+                if let err = err { done(.failure(err)); return }
+                guard let docs = snap?.documents, !docs.isEmpty else { done(.success(())); return }
+                let batch = db.batch()
+                for d in docs {
+                    batch.setData(d.data(), forDocument: newCol.document(d.documentID), merge: true)
+                    batch.deleteDocument(d.reference)
+                }
+                batch.commit { err in
+                    if let err = err { done(.failure(err)) }
+                    else { migrateSubcollection(subcolName, done: done) }
+                }
+            }
+        }
+
         migratePosts { res1 in
             switch res1 {
             case .failure(let e): completion(.failure(e))
@@ -16579,7 +17253,20 @@ enum MigrationService {
                 migrateLikes { res2 in
                     switch res2 {
                     case .failure(let e): completion(.failure(e))
-                    case .success: completion(.success(()))
+                    case .success:
+                        // タグメタとタグ紐付けも新 UID 側へ移す
+                        migrateSubcollection("private_tag_meta") { res3 in
+                            switch res3 {
+                            case .failure(let e): completion(.failure(e))
+                            case .success:
+                                migrateSubcollection("private_tag_links") { res4 in
+                                    switch res4 {
+                                    case .failure(let e): completion(.failure(e))
+                                    case .success: completion(.success(()))
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -16587,19 +17274,769 @@ enum MigrationService {
     }
 }
 
-import FirebaseAuth
+// MARK: - アカウントマージサービス
 
-private func ensureAnonymousSignIn() {
-    if Auth.auth().currentUser == nil {
-        Auth.auth().signInAnonymously { result, error in
-            if let u = result?.user {
-                UserManager.shared.setAuthUID(u.uid)
-                AuthState.shared.refresh()
+/// 端末Bで別の Apple ID に既に紐付いている(= credentialAlreadyInUse) ケースで、
+/// 端末Bの匿名UID(B_anon)配下のデータを、既存の Apple ID 紐付き UID(A_anon) 側にマージするサービス。
+///
+/// Firestore rules の `keepUserId()` 制約で userId の更新ができないため、
+///   1. B_anon セッションで B_anon データを全読込 → UserDefaults に checkpoint
+///   2. B_anon セッションで B_anon データを全削除
+///   3. Auth.signIn(with: updatedCredential) で A_anon に切替
+///   4. A_anon セッションで payload を userId=A_anon として再作成
+///   5. checkpoint クリア
+/// というフローで実現する。手順3〜4の途中でクラッシュしても起動時に checkpoint から再開可能。
+enum AccountMergeService {
+    private static let pendingKey = "pending_account_merge_v1"
+
+    // MARK: - Payload 型
+
+    struct PendingMergePayload: Codable {
+        let previousUID: String
+        let capturedAt: Date
+        let bubbles: [BubbleSnapshot]
+        let tagLinks: [TagLinkEntry]
+        let likedBubbleIds: [String]
+        let tagLibrary: TagLibrarySnapshot?
+
+        /// 引き継ぐべき実データが一切ないか。
+        /// 同一端末でサインアウト→再サインインしたケース等で使う。
+        var isEmpty: Bool {
+            bubbles.isEmpty
+                && tagLinks.isEmpty
+                && likedBubbleIds.isEmpty
+                && (tagLibrary == nil
+                    || (tagLibrary!.tags.isEmpty
+                        && tagLibrary!.deleted.isEmpty
+                        && tagLibrary!.timestamps.isEmpty))
+        }
+    }
+
+    struct BubbleSnapshot: Codable {
+        let docId: String
+        let message: String
+        let x: Double
+        let y: Double
+        let size: Double
+        let timestamp: Date
+        let tags: [String]
+        let isPrivate: Bool
+    }
+
+    struct TagLinkEntry: Codable {
+        let docId: String
+        let tags: [String]
+    }
+
+    struct TagLibrarySnapshot: Codable {
+        let tags: [String]
+        let deleted: [String]
+        let timestamps: [String: Date]
+    }
+
+    // MARK: - Step 1: capture
+
+    /// 現在の UID 配下の Firestore データをすべて読み込んで Payload を作る。
+    /// 呼び出し時点のセッションが previousUID 所有者であることが前提。
+    static func captureLocalData(
+        previousUID: String,
+        completion: @escaping (Result<PendingMergePayload, Error>) -> Void
+    ) {
+        let db = Firestore.firestore()
+        var bubbles: [BubbleSnapshot] = []
+        var tagLinks: [TagLinkEntry] = []
+        var likedIds: [String] = []
+        var tagLibrary: TagLibrarySnapshot? = nil
+
+        let group = DispatchGroup()
+        var captureError: Error?
+
+        // 1. bubbles
+        group.enter()
+        db.collection("bubbles")
+            .whereField("userId", isEqualTo: previousUID)
+            .limit(to: 1000)
+            .getDocuments { snap, err in
+                defer { group.leave() }
+                if let err = err { captureError = err; return }
+                for doc in snap?.documents ?? [] {
+                    let data = doc.data()
+                    let ts = (data["timestamp"] as? Timestamp)?.dateValue() ?? Date()
+                    let bub = BubbleSnapshot(
+                        docId: doc.documentID,
+                        message: (data["message"] as? String) ?? "",
+                        x: (data["x"] as? Double) ?? 0,
+                        y: (data["y"] as? Double) ?? 0,
+                        size: (data["size"] as? Double) ?? 50,
+                        timestamp: ts,
+                        tags: (data["tags"] as? [String]) ?? [],
+                        isPrivate: (data["isPrivate"] as? Bool) ?? false
+                    )
+                    bubbles.append(bub)
+                }
+            }
+
+        // 2. private_tag_links
+        group.enter()
+        db.collection("users").document(previousUID).collection("private_tag_links")
+            .limit(to: 1000)
+            .getDocuments { snap, err in
+                defer { group.leave() }
+                if let err = err { captureError = err; return }
+                for doc in snap?.documents ?? [] {
+                    let tags = (doc.data()["tags"] as? [String]) ?? []
+                    tagLinks.append(TagLinkEntry(docId: doc.documentID, tags: tags))
+                }
+            }
+
+        // 3. tag library
+        group.enter()
+        db.collection("users").document(previousUID).collection("private_tag_meta")
+            .document("library")
+            .getDocument { snap, err in
+                defer { group.leave() }
+                if let err = err { captureError = err; return }
+                guard let data = snap?.data() else { return }
+                let tags = (data["tags"] as? [String]) ?? []
+                let deleted = (data["deleted"] as? [String]) ?? []
+                var timestamps: [String: Date] = [:]
+                if let raw = data["timestamps"] as? [String: Any] {
+                    for (k, v) in raw {
+                        if let ts = v as? Timestamp {
+                            timestamps[k] = ts.dateValue()
+                        }
+                    }
+                }
+                tagLibrary = TagLibrarySnapshot(tags: tags, deleted: deleted, timestamps: timestamps)
+            }
+
+        // 4. liked_bubbles
+        group.enter()
+        db.collection("users").document(previousUID).collection("liked_bubbles")
+            .limit(to: 1000)
+            .getDocuments { snap, err in
+                defer { group.leave() }
+                if let err = err { captureError = err; return }
+                likedIds = (snap?.documents ?? []).map { $0.documentID }
+            }
+
+        group.notify(queue: .main) {
+            if let err = captureError {
+                completion(.failure(err))
+                return
+            }
+            let payload = PendingMergePayload(
+                previousUID: previousUID,
+                capturedAt: Date(),
+                bubbles: bubbles,
+                tagLinks: tagLinks,
+                likedBubbleIds: likedIds,
+                tagLibrary: tagLibrary
+            )
+            completion(.success(payload))
+        }
+    }
+
+    // MARK: - Step 2: checkpoint 永続化
+
+    static func savePendingPayload(_ payload: PendingMergePayload) {
+        do {
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            let data = try encoder.encode(payload)
+            UserDefaults.standard.set(data, forKey: pendingKey)
+        } catch {
+            print("❌ AccountMergeService: failed to save pending payload: \(error)")
+        }
+    }
+
+    static func loadPendingPayload() -> PendingMergePayload? {
+        guard let data = UserDefaults.standard.data(forKey: pendingKey) else { return nil }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try? decoder.decode(PendingMergePayload.self, from: data)
+    }
+
+    static func clearPendingPayload() {
+        UserDefaults.standard.removeObject(forKey: pendingKey)
+    }
+
+    // MARK: - Step 3: 旧データ削除
+
+    /// 現在のセッションが previousUID の所有者であることが前提。
+    /// bubbles, private_tag_links, private_tag_meta, liked_bubbles を全削除する。
+    static func deletePreviousData(
+        previousUID: String,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        let db = Firestore.firestore()
+
+        func deleteDocs(query: Query, onComplete: @escaping (Result<Void, Error>) -> Void) {
+            query.limit(to: 500).getDocuments { snap, err in
+                if let err = err { onComplete(.failure(err)); return }
+                guard let docs = snap?.documents, !docs.isEmpty else { onComplete(.success(())); return }
+                let batch = db.batch()
+                for d in docs { batch.deleteDocument(d.reference) }
+                batch.commit { err in
+                    if let err = err { onComplete(.failure(err)); return }
+                    // ページング
+                    deleteDocs(query: query, onComplete: onComplete)
+                }
             }
         }
-    } else if let u = Auth.auth().currentUser {
+
+        let bubblesQuery = db.collection("bubbles").whereField("userId", isEqualTo: previousUID)
+        let tagLinksCol = db.collection("users").document(previousUID).collection("private_tag_links")
+        let tagMetaCol  = db.collection("users").document(previousUID).collection("private_tag_meta")
+        let likedCol    = db.collection("users").document(previousUID).collection("liked_bubbles")
+
+        deleteDocs(query: bubblesQuery) { res1 in
+            switch res1 {
+            case .failure(let e): completion(.failure(e))
+            case .success:
+                deleteDocs(query: tagLinksCol) { res2 in
+                    switch res2 {
+                    case .failure(let e): completion(.failure(e))
+                    case .success:
+                        deleteDocs(query: tagMetaCol) { res3 in
+                            switch res3 {
+                            case .failure(let e): completion(.failure(e))
+                            case .success:
+                                deleteDocs(query: likedCol, onComplete: completion)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Step 4: 新 UID で再作成 + 既存ライブラリと名前ベースマージ
+
+    /// Apple Sign In 後の A_anon セッションで呼び出す。
+    /// Firestore ルール上、bubble は新 UID で create しないと通らないため、
+    /// 呼び出し時点で Auth.currentUser の uid == newUID であることが前提。
+    ///
+    /// 完了時に返す Int は新規作成に成功した bubble 件数。
+    static func applyPayload(
+        _ payload: PendingMergePayload,
+        newUID: String,
+        completion: @escaping (Result<Int, Error>) -> Void
+    ) {
+        guard newUID != payload.previousUID else {
+            completion(.failure(NSError(
+                domain: "AccountMerge",
+                code: -1,
+                userInfo: [NSLocalizedDescriptionKey: "newUID が previousUID と同一です"]
+            )))
+            return
+        }
+
+        let db = Firestore.firestore()
+        var bubblesWritten = 0
+
+        // ---------- 1. bubbles ----------
+        let bubbleChunks = payload.bubbles.chunked(into: 500)
+        var bubbleQueue = bubbleChunks
+
+        func applyNextBubbleChunk() {
+            guard let chunk = bubbleQueue.first else {
+                applyTagLinks()
+                return
+            }
+            bubbleQueue.removeFirst()
+            let batch = db.batch()
+            for b in chunk {
+                // 元の docId を再利用（private_tag_links との整合）
+                let ref = db.collection("bubbles").document(b.docId)
+                var data: [String: Any] = [
+                    "userId": newUID,
+                    "message": b.message,
+                    "x": b.x,
+                    "y": b.y,
+                    "size": b.size,
+                    "timestamp": Timestamp(date: b.timestamp),
+                    "isPrivate": b.isPrivate
+                ]
+                if !b.tags.isEmpty { data["tags"] = b.tags }
+                batch.setData(data, forDocument: ref)
+            }
+            batch.commit { err in
+                if let err = err { completion(.failure(err)); return }
+                bubblesWritten += chunk.count
+                applyNextBubbleChunk()
+            }
+        }
+
+        // ---------- 2. private_tag_links ----------
+        var tagLinkQueue = payload.tagLinks.chunked(into: 500)
+
+        func applyTagLinks() {
+            guard let chunk = tagLinkQueue.first else {
+                applyTagLibrary()
+                return
+            }
+            tagLinkQueue.removeFirst()
+            let batch = db.batch()
+            for link in chunk {
+                let ref = db.collection("users").document(newUID)
+                    .collection("private_tag_links").document(link.docId)
+                batch.setData(["tags": link.tags], forDocument: ref, merge: true)
+            }
+            batch.commit { err in
+                if let err = err { completion(.failure(err)); return }
+                applyTagLinks()
+            }
+        }
+
+        // ---------- 3. tag library (name-based union merge + self-heal) ----------
+        //
+        // 旧 UID にライブラリ doc がない場合（= snap が nil）でも、bubble.tags や
+        // tagLinks に含まれるタグ名をライブラリに必ず反映する（自己修復）。
+        // これが無いと「バブルにはタグが付いてるのにライブラリにない」状態が発生する。
+        func applyTagLibrary() {
+            // bubble.tags + tagLinks のタグ名を回収
+            var harvestedTags = Set<String>()
+            for b in payload.bubbles {
+                for t in b.tags { harvestedTags.insert(t) }
+            }
+            for link in payload.tagLinks {
+                for t in link.tags { harvestedTags.insert(t) }
+            }
+
+            let snap = payload.tagLibrary
+            let hasAnythingToMerge =
+                snap != nil ||
+                !harvestedTags.isEmpty
+
+            guard hasAnythingToMerge else {
+                applyLiked()
+                return
+            }
+
+            let libraryRef = db.collection("users").document(newUID)
+                .collection("private_tag_meta").document("library")
+            libraryRef.getDocument { doc, err in
+                if let err = err { completion(.failure(err)); return }
+                let existing = doc?.data() ?? [:]
+                let existingTags = (existing["tags"] as? [String]) ?? []
+                let existingDeleted = Set((existing["deleted"] as? [String]) ?? [])
+                var existingTimestamps: [String: Date] = [:]
+                if let raw = existing["timestamps"] as? [String: Any] {
+                    for (k, v) in raw {
+                        if let ts = v as? Timestamp {
+                            existingTimestamps[k] = ts.dateValue()
+                        }
+                    }
+                }
+
+                // タグ名ベースで union（A 側を先頭、B 側で重複してない分のみ追記、
+                // さらに harvested（bubble.tags / tagLinks 由来）を追補）
+                var mergedTags: [String] = existingTags
+                var seenNames = Set(existingTags)
+                if let snap = snap {
+                    for t in snap.tags where seenNames.insert(t).inserted {
+                        mergedTags.append(t)
+                    }
+                }
+                for t in harvestedTags where seenNames.insert(t).inserted {
+                    mergedTags.append(t)
+                }
+
+                // タイムスタンプはタグごとに新しい方を採用
+                var mergedTimestamps = existingTimestamps
+                if let snap = snap {
+                    for (k, v) in snap.timestamps {
+                        if let prev = mergedTimestamps[k] {
+                            mergedTimestamps[k] = max(prev, v)
+                        } else {
+                            mergedTimestamps[k] = v
+                        }
+                    }
+                }
+                // harvested タグにタイムスタンプが無ければ capturedAt を補う
+                for t in harvestedTags where mergedTimestamps[t] == nil {
+                    mergedTimestamps[t] = payload.capturedAt
+                }
+
+                // deleted は「タグごとに新しい方の削除状態」を採用（snap が無ければ既存のまま）
+                var mergedDeleted: Set<String> = []
+                let allTagNames = Set(mergedTags)
+                    .union(existingDeleted)
+                    .union(snap?.deleted ?? [])
+                for t in allTagNames {
+                    let localTs = snap?.timestamps[t]
+                    let remoteTs = existingTimestamps[t]
+                    let localDeleted = (snap?.deleted.contains(t)) ?? false
+                    let remoteDeleted = existingDeleted.contains(t)
+                    if localTs == nil && remoteTs == nil {
+                        if localDeleted || remoteDeleted { mergedDeleted.insert(t) }
+                    } else if (localTs ?? .distantPast) >= (remoteTs ?? .distantPast) {
+                        if localDeleted { mergedDeleted.insert(t) }
+                    } else {
+                        if remoteDeleted { mergedDeleted.insert(t) }
+                    }
+                }
+
+                var tsData: [String: Any] = [:]
+                for (k, v) in mergedTimestamps {
+                    tsData[k] = Timestamp(date: v)
+                }
+
+                let libraryPayload: [String: Any] = [
+                    "tags": mergedTags,
+                    "deleted": Array(mergedDeleted),
+                    "timestamps": tsData
+                ]
+                libraryRef.setData(libraryPayload, merge: true) { err in
+                    if let err = err { completion(.failure(err)); return }
+                    applyLiked()
+                }
+            }
+        }
+
+        // ---------- 4. liked_bubbles ----------
+        var likedQueue = payload.likedBubbleIds.chunked(into: 500)
+
+        func applyLiked() {
+            guard let chunk = likedQueue.first else {
+                // 全工程完了
+                completion(.success(bubblesWritten))
+                return
+            }
+            likedQueue.removeFirst()
+            let batch = db.batch()
+            for id in chunk {
+                let ref = db.collection("users").document(newUID)
+                    .collection("liked_bubbles").document(id)
+                batch.setData(["likedAt": FieldValue.serverTimestamp()],
+                              forDocument: ref, merge: true)
+            }
+            batch.commit { err in
+                if let err = err { completion(.failure(err)); return }
+                applyLiked()
+            }
+        }
+
+        applyNextBubbleChunk()
+    }
+
+    // MARK: - 起動時の再開ロジック
+
+    /// アプリ起動（もしくは認証状態変化）時に呼ばれる。
+    /// UserDefaults に未完了の merge payload があり、かつ現在のユーザーが
+    /// payload.previousUID と異なる（＝すでに A_anon に切替済み）場合に限り
+    /// applyPayload を再実行する。
+    static func resumeIfNeeded() {
+        guard let payload = loadPendingPayload() else { return }
+        guard let currentUser = Auth.auth().currentUser, !currentUser.uid.isEmpty else {
+            // 認証セッションがまだ確立していない → 次回の状態変化で再チェック
+            return
+        }
+
+        if currentUser.uid == payload.previousUID {
+            // まだ B_anon のまま = signIn 前にアプリが終了した。
+            // この場合 B_anon の Firestore データが残っている可能性があり、
+            // 強引に再作成すると重複する。安全側に倒して checkpoint を破棄する。
+            print("⚠️ merge payload: still on previousUID, dropping checkpoint")
+            clearPendingPayload()
+            return
+        }
+
+        print("🔄 merge payload: resuming applyPayload for uid=\(currentUser.uid)")
+        applyPayload(payload, newUID: currentUser.uid) { result in
+            switch result {
+            case .success(let count):
+                print("✅ merge resume success: \(count) bubbles")
+                clearPendingPayload()
+                NotificationCenter.default.post(name: .authReady, object: nil)
+            case .failure(let err):
+                // checkpoint は残す → 次回起動で再試行
+                AnalyticsService.recordNonFatal(err, context: [
+                    "where": "accountMerge",
+                    "phase": "resumeApply"
+                ])
+            }
+        }
+    }
+
+    // MARK: - エラー
+
+    enum MergeError: Error {
+        case noAuthSession
+        case uidMismatch
+    }
+}
+
+// MARK: - アカウント削除サービス
+
+/// Apple Sign In 再認証のために使う軽量ヘルパ。
+/// AppleAuth と違って Firebase サインインはせず、credential と authorizationCode を返すだけ。
+final class AppleReauthHelper: NSObject {
+    private var currentNonce: String?
+    private var completion: ((Result<(credential: AuthCredential, authorizationCode: String), Error>) -> Void)?
+
+    func start(completion: @escaping (Result<(credential: AuthCredential, authorizationCode: String), Error>) -> Void) {
+        self.completion = completion
+        let nonce = AppleAuthHelper.randomNonceString()
+        currentNonce = nonce
+
+        let request = ASAuthorizationAppleIDProvider().createRequest()
+        request.requestedScopes = [.fullName, .email]
+        request.nonce = AppleAuthHelper.sha256(nonce)
+
+        let controller = ASAuthorizationController(authorizationRequests: [request])
+        controller.delegate = self
+        controller.presentationContextProvider = self
+        controller.performRequests()
+    }
+}
+
+extension AppleReauthHelper: ASAuthorizationControllerDelegate {
+    func authorizationController(controller: ASAuthorizationController, didCompleteWithAuthorization authorization: ASAuthorization) {
+        guard
+            let cred = authorization.credential as? ASAuthorizationAppleIDCredential,
+            let idTokenData = cred.identityToken,
+            let idToken = String(data: idTokenData, encoding: .utf8),
+            let authCodeData = cred.authorizationCode,
+            let authCode = String(data: authCodeData, encoding: .utf8),
+            let nonce = currentNonce
+        else {
+            completion?(.failure(NSError(domain: "AppleReauth", code: -1,
+                userInfo: [NSLocalizedDescriptionKey: "Apple 認証情報の取得に失敗しました"])))
+            return
+        }
+        let credential = OAuthProvider.appleCredential(
+            withIDToken: idToken,
+            rawNonce: nonce,
+            fullName: cred.fullName
+        )
+        completion?(.success((credential, authCode)))
+    }
+
+    func authorizationController(controller: ASAuthorizationController, didCompleteWithError error: Error) {
+        let nsError = error as NSError
+        if nsError.domain == ASAuthorizationError.errorDomain,
+           nsError.code == ASAuthorizationError.canceled.rawValue {
+            completion?(.failure(NSError(domain: "AppleReauth", code: -999,
+                userInfo: [NSLocalizedDescriptionKey: L.cancelled])))
+            return
+        }
+        completion?(.failure(error))
+    }
+}
+
+extension AppleReauthHelper: ASAuthorizationControllerPresentationContextProviding {
+    func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }
+            .first(where: { $0.isKeyWindow }) ?? ASPresentationAnchor()
+    }
+}
+
+enum AccountDeletionService {
+    /// アカウント完全削除を実行。
+    /// - Apple 連携中の場合は再認証を先に求める（Firebase の requires-recent-login 対策）
+    /// - 削除順: Firestore データ → Apple トークン失効 → Firebase Auth → ローカル状態
+    static func deleteAccount(completion: @escaping (Result<Void, Error>) -> Void) {
+        guard let user = Auth.auth().currentUser else {
+            completion(.failure(NSError(domain: "AccountDeletion", code: 1,
+                userInfo: [NSLocalizedDescriptionKey: "ログイン状態ではありません"])))
+            return
+        }
+        let uid = user.uid
+        let isApple = user.providerData.contains { $0.providerID == "apple.com" }
+
+        // Apple 連携中: 再認証してから削除
+        if isApple {
+            let helper = AppleReauthHelper()
+            // 参照保持のため一時変数に束ねる
+            var strongRef: AppleReauthHelper? = helper
+            helper.start { result in
+                switch result {
+                case .success(let (credential, authCode)):
+                    user.reauthenticate(with: credential) { _, reauthError in
+                        if let e = reauthError {
+                            strongRef = nil
+                            completion(.failure(e))
+                            return
+                        }
+                        performDeletion(uid: uid, user: user, authorizationCode: authCode) { res in
+                            strongRef = nil
+                            completion(res)
+                        }
+                    }
+                case .failure(let e):
+                    strongRef = nil
+                    completion(.failure(e))
+                }
+            }
+            _ = strongRef  // warning 抑制
+        } else {
+            performDeletion(uid: uid, user: user, authorizationCode: nil, completion: completion)
+        }
+    }
+
+    /// 認証が済んだ後の実処理。Firestore → revokeToken → Auth.delete() → ローカルクリア の順
+    private static func performDeletion(
+        uid: String,
+        user: User,
+        authorizationCode: String?,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        deleteFirestoreData(uid: uid) { firestoreResult in
+            if case .failure(let e) = firestoreResult {
+                AnalyticsService.recordNonFatal(e, context: ["step": "firestore"])
+                completion(.failure(e))
+                return
+            }
+
+            // Apple トークン失効（Apple Sign In ユーザーのみ）
+            let revokeStep: (@escaping () -> Void) -> Void = { next in
+                guard let authCode = authorizationCode else { next(); return }
+                Auth.auth().revokeToken(withAuthorizationCode: authCode) { error in
+                    if let error = error {
+                        AnalyticsService.recordNonFatal(error, context: ["step": "revokeToken"])
+                    }
+                    // 失効失敗は致命ではないので続行
+                    next()
+                }
+            }
+
+            revokeStep {
+                // Firebase Auth ユーザー削除
+                user.delete { authDeleteError in
+                    if let e = authDeleteError {
+                        AnalyticsService.recordNonFatal(e, context: ["step": "authDelete"])
+                        completion(.failure(e))
+                        return
+                    }
+                    // ローカルクリア
+                    clearLocalState()
+                    completion(.success(()))
+                }
+            }
+        }
+    }
+
+    /// bubbles (userId == uid) と users/{uid}/* subcollection を一掃
+    private static func deleteFirestoreData(uid: String,
+                                             completion: @escaping (Result<Void, Error>) -> Void) {
+        let db = Firestore.firestore()
+
+        func deleteBubbles(_ done: @escaping (Result<Void, Error>) -> Void) {
+            db.collection("bubbles").whereField("userId", isEqualTo: uid).limit(to: 500)
+                .getDocuments { snap, err in
+                    if let err = err { done(.failure(err)); return }
+                    guard let docs = snap?.documents, !docs.isEmpty else { done(.success(())); return }
+                    let batch = db.batch()
+                    docs.forEach { batch.deleteDocument($0.reference) }
+                    batch.commit { err in
+                        if let err = err { done(.failure(err)) }
+                        else { deleteBubbles(done) }  // 次ページ
+                    }
+                }
+        }
+
+        func deleteSub(_ name: String, _ done: @escaping (Result<Void, Error>) -> Void) {
+            let col = db.collection("users").document(uid).collection(name)
+            col.limit(to: 500).getDocuments { snap, err in
+                if let err = err { done(.failure(err)); return }
+                guard let docs = snap?.documents, !docs.isEmpty else { done(.success(())); return }
+                let batch = db.batch()
+                docs.forEach { batch.deleteDocument($0.reference) }
+                batch.commit { err in
+                    if let err = err { done(.failure(err)) }
+                    else { deleteSub(name, done) }
+                }
+            }
+        }
+
+        deleteBubbles { res1 in
+            if case .failure(let e) = res1 { completion(.failure(e)); return }
+            deleteSub("liked_bubbles") { res2 in
+                if case .failure(let e) = res2 { completion(.failure(e)); return }
+                deleteSub("private_tag_meta") { res3 in
+                    if case .failure(let e) = res3 { completion(.failure(e)); return }
+                    deleteSub("private_tag_links") { res4 in
+                        if case .failure(let e) = res4 { completion(.failure(e)); return }
+                        deleteSub("blocked_users") { res5 in
+                            completion(res5)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// UserDefaults / Keychain / TagStore 等のローカル状態をクリアして
+    /// アプリを新規ユーザー相当の状態に戻す。
+    private static func clearLocalState() {
+        let defaults = UserDefaults.standard
+        // 自分関連のキーを消す（他の設定値は残す）
+        let keysToRemove = [
+            "bubble_user_id",                 // UserManager.localKey
+            "user_seenBubbleIds",             // 既読
+            "hidden_post_entries",            // 非表示
+            "private_custom_tag_library_v1",
+            "private_custom_tag_mapping_v1",
+            "private_custom_tag_timestamps_v1",
+            "private_custom_tag_deleted_v1",
+            "private_custom_tag_hidden_post_input_v1",
+            DefaultsKey.background,
+            "user_backgroundChangeCount",
+            "terms_agreed_v1"
+        ]
+        for key in keysToRemove { defaults.removeObject(forKey: key) }
+
+        // Keychain パスコードも削除（app lock が残る副作用防止）
+        KeychainHelper.delete(for: "user_passcode")
+
+        // UserManager のインスタンス状態をクリア（authUID はもう無効）
+        UserManager.shared.clearAuthUID()
+
+        // アナリティクス ID もクリアして新規ユーザー扱いに
+        AnalyticsService.setUserID(nil)
+        AnalyticsService.setAuthState("anonymous")
+    }
+}
+
+/// 最大リトライ回数と指数バックオフの基準秒数
+private let anonymousSignInMaxAttempts = 3
+private let anonymousSignInInitialDelay: TimeInterval = 3.0
+
+private func ensureAnonymousSignIn(attempt: Int = 1) {
+    if let u = Auth.auth().currentUser {
+        // 既にログイン済み（前回のセッションが Keychain から復元された等）
         UserManager.shared.setAuthUID(u.uid)
         AuthState.shared.refresh()
+        return
+    }
+    Auth.auth().signInAnonymously { result, error in
+        if let u = result?.user {
+            UserManager.shared.setAuthUID(u.uid)
+            AuthState.shared.refresh()
+            return
+        }
+        // 失敗: ネットワーク断 or Firebase 側の一時障害
+        if let error = error {
+            AnalyticsService.recordNonFatal(error, context: [
+                "where": "ensureAnonymousSignIn",
+                "attempt": attempt,
+                "maxAttempts": anonymousSignInMaxAttempts
+            ])
+        }
+        guard attempt < anonymousSignInMaxAttempts else {
+            // リトライ上限。諦めて localUUID のみの状態で継続。
+            // → 投稿は Firestore ルールで弾かれるが、既存の公開バブルは閲覧可能。
+            return
+        }
+        // 指数バックオフ: 3s → 9s → 27s
+        let delay = anonymousSignInInitialDelay * pow(3.0, Double(attempt - 1))
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            ensureAnonymousSignIn(attempt: attempt + 1)
+        }
     }
 }
 
@@ -16610,23 +18047,31 @@ enum FirestoreService {
     static func addBubble(_ bubble: Bubble, completion: @escaping (Result<String, Error>) -> Void) {
         let ref = db.collection("bubbles").document()
         let currentUserId = UserManager.shared.userId
+        #if DEBUG
         // ★ デバッグ: 投稿時のuserIdを確認（実際にFirestoreに保存される値）
         print("💾 [FirestoreService.addBubble] userId=\(currentUserId), authUID=\(UserManager.shared.authUID ?? "nil"), firebaseUID=\(Auth.auth().currentUser?.uid ?? "nil")")
-        var data: [String: Any] = [
+        #endif
+        let data: [String: Any] = [
             "message": bubble.message,
             "x": bubble.position.x,
             "y": bubble.position.y,
             "size": bubble.size,
             "timestamp": Timestamp(date: bubble.timestamp),
             "userId": currentUserId,
-            "tags": bubble.tags
+            "tags": bubble.tags,
+            "isPrivate": bubble.isPrivate
         ]
-        if bubble.isPrivate {
-            data["isPrivate"] = true
-        }
         ref.setData(data) { err in
-            if let err = err { completion(.failure(err)) }
-            else { completion(.success(ref.documentID)) }
+            if let err = err {
+                AnalyticsService.recordNonFatal(err, context: [
+                    "where": "FirestoreService.addBubble",
+                    "messageLen": bubble.message.count,
+                    "isPrivate": bubble.isPrivate
+                ])
+                completion(.failure(err))
+            } else {
+                completion(.success(ref.documentID))
+            }
         }
     }
 
@@ -16662,46 +18107,6 @@ enum FirestoreService {
 }
 
 import FirebaseFirestore
-
-enum DataPurgeService {
-    static func purgeAll(for uid: String, completion: @escaping (Result<Void, Error>) -> Void) {
-        let db = Firestore.firestore()
-        let bubblesCol = db.collection("bubbles")
-        let likesCol   = db.collection("users").document(uid).collection("liked_bubbles")
-
-        func batchDelete(query: Query, done: @escaping (Result<Void, Error>) -> Void) {
-            query.limit(to: 500).getDocuments { snap, err in
-                if let err = err { done(.failure(err)); return }
-                guard let docs = snap?.documents, !docs.isEmpty else {
-                    done(.success(()))
-                    return
-                }
-                let batch = db.batch()
-                docs.forEach { batch.deleteDocument($0.reference) }
-                batch.commit { err in
-                    if let err = err { done(.failure(err)) }
-                    else { batchDelete(query: query, done: done) }
-                }
-            }
-        }
-
-        let myPostsQ = bubblesCol.whereField("userId", isEqualTo: uid)
-        let myLikesQ = likesCol
-
-        batchDelete(query: myPostsQ) { res1 in
-            switch res1 {
-            case .failure(let e): completion(.failure(e))
-            case .success():
-                batchDelete(query: myLikesQ) { res2 in
-                    switch res2 {
-                    case .failure(let e): completion(.failure(e))
-                    case .success(): completion(.success(()))
-                    }
-                }
-            }
-        }
-    }
-}
 
 enum LikeService {
     static let db = Firestore.firestore()
@@ -16864,6 +18269,69 @@ enum HiddenPostsManager {
     }
 }
 
+// MARK: - 既読バブル管理
+/// ユーザーがタップして詳細を開いた他人のバブル docId を記録する。
+/// 表示候補の選出時に「未読 > 既読」で並び替えるために使う。
+/// 完全に除外するのではなく「優先度を下げる」用途。
+///
+/// 内部のリストは「見たのが古い順」に並んでおり、末尾が「最後に見た docId」。
+/// これにより候補選出時に「しばらく見てない既読」を優先して出せる（LRU 的な挙動）。
+enum SeenBubblesManager {
+    private static let key = "user_seenBubbleIds"
+    private static let maxCount = 1000
+
+    /// docId を既読に追加する。既に存在する場合は末尾（最新）に移す。
+    /// 容量を超えたら古いものから捨てる。
+    static func markSeen(docId: String) {
+        var list = loadList()
+        if let existing = list.firstIndex(of: docId) {
+            list.remove(at: existing)
+        }
+        list.append(docId)
+        if list.count > maxCount {
+            list.removeFirst(list.count - maxCount)
+        }
+        save(list)
+    }
+
+    static func isSeen(docId: String) -> Bool {
+        loadSet().contains(docId)
+    }
+
+    /// 既読リストを全消去。プール全件既読になったときに 2 周目を
+    /// 「全部未読」扱いとして巡回させ直すために使う。
+    static func clear() {
+        UserDefaults.standard.removeObject(forKey: key)
+    }
+
+    /// 並び替え用に Set で返す（O(1) contains 用）。
+    static func seenSet() -> Set<String> {
+        loadSet()
+    }
+
+    /// docId → 既読リストでの位置（小さい = 古くに見た）を返す辞書。
+    /// LRU 順ソートに使う。既読でない docId は含まない。
+    static func seenRank() -> [String: Int] {
+        let list = loadList()
+        var rank: [String: Int] = [:]
+        rank.reserveCapacity(list.count)
+        for (i, id) in list.enumerated() { rank[id] = i }
+        return rank
+    }
+
+    private static func loadList() -> [String] {
+        UserDefaults.standard.stringArray(forKey: key) ?? []
+    }
+
+    private static func loadSet() -> Set<String> {
+        Set(loadList())
+    }
+
+    private static func save(_ list: [String]) {
+        UserDefaults.standard.set(list, forKey: key)
+    }
+}
+
 // MARK: - 利用規約同意管理
 enum TermsAgreementManager {
     private static let agreedKey = "terms_agreed_v1"
@@ -16952,7 +18420,7 @@ struct TermsAgreementView: View {
             case .night:   return "_night"
             }
         }()
-        let bases = ["桜と水鏡", "風車と丘", "水平線", "ベランダ"]
+        let bases = ["cherry_mirror", "windmill_hill", "lighthouse", "balcony"]
         let base = bases[Int.random(in: 0..<bases.count)]
         return base + suffix
     }
@@ -17384,7 +18852,7 @@ struct TermsAgreementView: View {
                 stepLabel("\(step) / 4")
             }
             .padding(.horizontal, 20)
-            .padding(.top, max(geo.safeAreaInsets.top, 12))
+            .padding(.top, max(geo.safeAreaInsets.top, 44))
 
             Spacer()
 
@@ -17553,7 +19021,7 @@ struct TermsAgreementView: View {
                 stepLabel("4 / 4")
             }
             .padding(.horizontal, 20)
-            .padding(.top, max(geo.safeAreaInsets.top, 12))
+            .padding(.top, max(geo.safeAreaInsets.top, 44))
 
             Spacer()
 
@@ -17570,7 +19038,9 @@ struct TermsAgreementView: View {
             .padding(.horizontal, 28)
             .opacity(termsAppeared ? 1 : 0)
             .animation(.easeOut(duration: 0.4).delay(0.1), value: termsAppeared)
-            .offset(y: isCompact ? -46 : -62)
+            // カードを更に上に寄せたので、タイトルもそれに合わせて上に
+            // （ただし -92 だと上に詰まりすぎるので -78 で妥協）
+            .offset(y: isCompact ? -78 : -62)
 
             Color.clear
                 .frame(height: 0)
@@ -17671,7 +19141,9 @@ struct TermsAgreementView: View {
             )
             .shadow(color: .black.opacity(0.2), radius: 20, y: 8)
             .opacity(termsAppeared ? 1 : 0)
-            .offset(y: termsAppeared ? (isCompact ? -22 : -30) : 25)
+            // SE3 ではカードが大きく CTA と被りがちなため、コンパクト時は
+            // もう少し上に寄せて CTA との余白を確保する
+            .offset(y: termsAppeared ? (isCompact ? -56 : -30) : 25)
             .animation(.easeOut(duration: 0.45).delay(0.15), value: termsAppeared)
 
             Spacer()
@@ -17870,7 +19342,9 @@ struct TermsAgreementView: View {
     }
 
     private func onboardingCTAOffsetY(for size: CGSize, isCompact: Bool) -> CGFloat {
-        let ratio: CGFloat = isCompact ? 0.235 : 0.245
+        // コンパクト画面（SE3 など height 667pt）ではパネル下のステップ
+        // インジケーター（●●●●）と CTA が重なるため、大画面より少し下に寄せる
+        let ratio: CGFloat = isCompact ? 0.32 : 0.245
         return size.height * ratio
     }
 
@@ -18170,6 +19644,7 @@ struct PaywallViewWithTerms: View {
             withAnimation(.easeOut(duration: 0.5).delay(0.1)) { heroAppear = true }
             withAnimation(.easeOut(duration: 0.5).delay(0.25)) { cardsAppear = true }
             withAnimation(.easeOut(duration: 0.5).delay(0.4)) { buttonsAppear = true }
+            AnalyticsService.screenView("paywall")
         }
     }
 
@@ -18621,8 +20096,10 @@ private func saveBubbleToFirestore(_ bubble: Bubble, completion: ((String) -> Vo
     let db = Firestore.firestore()
     let ref = db.collection("bubbles").document()
     let currentUserId = UserManager.shared.userId
+    #if DEBUG
     // ★ デバッグ: 投稿時のuserIdを確認
     print("💾 [投稿保存] userId=\(currentUserId), authUID=\(UserManager.shared.authUID ?? "nil"), firebaseUID=\(Auth.auth().currentUser?.uid ?? "nil")")
+    #endif
     let doc: [String: Any] = [
         "message": bubble.message,
         "x": bubble.position.x,
@@ -18729,22 +20206,20 @@ struct BubbleSNSApp: App {
                 }
                 .onOpenURL { url in
 #if DEBUG
-                    // 検証用: water://setbg?type=stars などで背景を切り替える
+                    // 検証用: water://setbg?type=horizon などで背景を切り替える
+                    // （rawValue 直指定 or camelCase 短縮名を許容）
                     if url.host == "setbg",
                        let comps = URLComponents(url: url, resolvingAgainstBaseURL: false),
                        let typeValue = comps.queryItems?.first(where: { $0.name == "type" })?.value {
-                        let map: [String: String] = [
-                            "sunset": "水平線",
-                            "forest": "木漏れ日",
-                            "stars": "風車と丘",
-                            "desert": "一本道",
-                            "city": "鳥居",
-                            "sakura": "桜と水鏡",
-                            "snowycity": "雪と街灯",
-                            "beach": "カフェ",
-                            "urban": "ベランダ"
+                        // camelCase → snake_case rawValue への簡易マップ（打ちやすさのため）
+                        let camelToRaw: [String: String] = [
+                            "lonepath":     "lone_path",
+                            "sunlitleaves": "sunlit_leaves",
+                            "windmillhill": "windmill_hill",
+                            "cherrymirror": "cherry_mirror",
+                            "snowlamp":     "snow_lamp"
                         ]
-                        let raw = map[typeValue.lowercased()] ?? typeValue
+                        let raw = camelToRaw[typeValue.lowercased()] ?? typeValue
                         NotificationCenter.default.post(name: .widgetSetBackground, object: nil, userInfo: ["raw": raw])
                         return
                     }

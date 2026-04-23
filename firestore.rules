@@ -31,11 +31,11 @@ service cloud.firestore {
     }
 
     function validTags() {
+      // タグ数の上限はサーバー側では設けず、クライアント側（リワード広告 or
+      // プレミアム）で制御する。サーバは list 型チェックのみ。
       return
-        (!('tags' in request.resource.data) || (
-          request.resource.data.tags is list &&
-          request.resource.data.tags.size() <= 8
-        ));
+        (!('tags' in request.resource.data) ||
+         request.resource.data.tags is list);
     }
 
     function validIsPrivate() {
@@ -47,6 +47,7 @@ service cloud.firestore {
       return
         (request.resource.data.userId is string) &&
         (request.resource.data.message is string) &&
+        (request.resource.data.message.size() <= 280) &&
         (request.resource.data.x is number) &&
         (request.resource.data.y is number) &&
         (request.resource.data.size is number) &&
@@ -56,7 +57,15 @@ service cloud.firestore {
     }
 
     match /bubbles/{id} {
-      allow get, list: if true;
+      // 公開バブル (isPrivate=false) は誰でも読める。
+      // 非公開 (isPrivate=true) は所有者のみ。
+      // isPrivate フィールドが欠損しているドキュメントは念のため非公開扱い。
+      allow get: if resource.data.get('isPrivate', true) == false || isOwner();
+
+      // list (クエリ) はクライアントが .whereField("isPrivate", isEqualTo: false)
+      // 等で自己フィルタする前提。個別ドキュメントの読み取り可否は allow get で
+      // 評価される。
+      allow list: if true;
 
       allow create: if isSignedIn()
                  && dataKeysAre(bubbleAllKeys())
