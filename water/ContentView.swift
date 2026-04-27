@@ -1167,6 +1167,7 @@ enum L {
     static var delete: String { t(ja: "削除", en: "Delete", [.zhHans: "删除", .zhHant: "刪除", .ko: "삭제", .es: "Eliminar", .fr: "Supprimer", .de: "Löschen", .ptBR: "Excluir", .it: "Elimina", .th: "ลบ", .id: "Hapus", .vi: "Xóa"]) }
     static var close: String { t(ja: "閉じる", en: "Close", [.zhHans: "关闭", .zhHant: "關閉", .ko: "닫기", .es: "Cerrar", .fr: "Fermer", .de: "Schließen", .ptBR: "Fechar", .it: "Chiudi", .th: "ปิด", .id: "Tutup", .vi: "Đóng"]) }
     static var ok: String { "OK" }
+    static var error: String { t(ja: "エラー", en: "Error", [.zhHans: "错误", .zhHant: "錯誤", .ko: "오류", .es: "Error", .fr: "Erreur", .de: "Fehler", .ptBR: "Erro", .it: "Errore", .th: "ข้อผิดพลาด", .id: "Galat", .vi: "Lỗi"]) }
     static var remove: String { t(ja: "解除", en: "Remove", [.zhHans: "移除", .zhHant: "移除", .ko: "해제", .es: "Quitar", .fr: "Retirer", .de: "Entfernen", .ptBR: "Remover", .it: "Rimuovi", .th: "เอาออก", .id: "Hapus", .vi: "Gỡ"]) }
     static var retry: String { t(ja: "再試行", en: "Retry", [.zhHans: "重试", .zhHant: "重試", .ko: "다시 시도", .es: "Reintentar", .fr: "Réessayer", .de: "Erneut versuchen", .ptBR: "Tentar novamente", .it: "Riprova", .th: "ลองอีกครั้ง", .id: "Coba lagi", .vi: "Thử lại"]) }
     static var postFailedTitle: String { t(ja: "投稿できませんでした", en: "Post failed", [.zhHans: "发布失败", .zhHant: "發布失敗", .ko: "게시에 실패했어요", .es: "No se pudo publicar", .fr: "Échec de la publication", .de: "Senden fehlgeschlagen", .ptBR: "Falha ao publicar", .it: "Pubblicazione non riuscita", .th: "โพสต์ไม่สำเร็จ", .id: "Gagal memposting", .vi: "Đăng thất bại"]) }
@@ -4027,6 +4028,7 @@ private struct EditBubbleSheet: View {
     @Binding var text: String
     @Binding var selectedTags: Set<String>
     @Binding var isPrivatePost: Bool
+    var isSaving: Bool = false
     var onCancel: () -> Void
     var onSave: () -> Void
 
@@ -4099,72 +4101,86 @@ private struct EditBubbleSheet: View {
                             CloseButton(action: requestClose)
                         },
                         content: {
-                            ScrollView(showsIndicators: false) {
-                                VStack(alignment: .leading, spacing: 12) {
-                                    Text(L.refineWhisperHint)
-                                        .font(.custom("ZenMaruGothic-Regular", size: 12))
-                                        .foregroundStyle(.white.opacity(0.58))
+                            VStack(spacing: 0) {
+                                ScrollView(showsIndicators: false) {
+                                    VStack(alignment: .leading, spacing: 12) {
+                                        Text(L.refineWhisperHint)
+                                            .font(.custom("ZenMaruGothic-Regular", size: 12))
+                                            .foregroundStyle(.white.opacity(0.58))
 
-                                    editorPanel(dynamicEditorHeight: dynamicEditorHeight, isCompact: isCompact)
-                                    privacyPanel(isCompact: isCompact)
-                                    tagsPanel(isCompact: isCompact)
-
-                                    VStack(spacing: isCompact ? 4 : 5) {
-                                        GeometryReader { g in
-                                            let progress = min(Double(text.count) / Double(maxChars), 1.0)
-                                            ZStack(alignment: .leading) {
-                                                RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.15))
-                                                RoundedRectangle(cornerRadius: 4)
-                                                    .fill(Color.white.opacity(0.95))
-                                                    .frame(width: g.size.width * progress)
-                                            }
-                                        }
-                                        .frame(height: isCompact ? 4 : 5)
-
-                                        HStack(spacing: isCompact ? 8 : 10) {
-                                            Text("\(text.count)/\(maxChars)")
-                                                .font(.footnote)
-                                                .monospacedDigit()
-                                                .foregroundStyle(text.count >= maxChars ? .red : .white.opacity(0.8))
-                                                .frame(width: 58, alignment: .trailing)
-
-                                            Spacer()
-
-                                            Button { dismissKeyboard() } label: {
-                                                Label(L.hideKeyboard, systemImage: "keyboard.chevron.compact.down")
-                                                    .labelStyle(.iconOnly)
-                                                    .imageScale(.medium)
-                                                    .foregroundStyle(.white.opacity(0.9))
-                                                    .padding(isCompact ? 4 : 6)
-                                            }
-                                            .buttonStyle(.plain)
-
-                                            Button {
-                                                dismissKeyboard()
-                                                onSave()
-                                            } label: {
-                                                HStack(spacing: isCompact ? 6 : 8) {
-                                                    Image(systemName: "checkmark")
-                                                    Text(L.save)
-                                                        .font(AppFont.body)
-                                                        .fontWeight(.semibold)
-                                                }
-                                                .padding(.horizontal, isCompact ? 14 : 16)
-                                                .padding(.vertical, isCompact ? 7 : 9)
-                                                .whisperSendButtonGlass(isActive: !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                                                .foregroundStyle(.white)
-                                            }
-                                            .buttonStyle(.plain)
-                                            .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                                            .opacity(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.5 : 1)
-                                        }
+                                        editorPanel(dynamicEditorHeight: dynamicEditorHeight, isCompact: isCompact)
+                                        privacyPanel(isCompact: isCompact)
+                                        tagsPanel(isCompact: isCompact)
                                     }
                                 }
+                                .scrollDismissesKeyboard(.interactively)
+                                .padding(.horizontal, 10)
+                                .padding(.top, 10)
+                                .frame(maxWidth: panelWidth, maxHeight: .infinity, alignment: .top)
+
+                                // 保存バーは ScrollView の外に固定。
+                                // キーボード表示中でもスクロール状態でも常にタップ可能にする。
+                                VStack(spacing: isCompact ? 4 : 5) {
+                                    GeometryReader { g in
+                                        let progress = min(Double(text.count) / Double(maxChars), 1.0)
+                                        ZStack(alignment: .leading) {
+                                            RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.15))
+                                            RoundedRectangle(cornerRadius: 4)
+                                                .fill(Color.white.opacity(0.95))
+                                                .frame(width: g.size.width * progress)
+                                        }
+                                    }
+                                    .frame(height: isCompact ? 4 : 5)
+
+                                    HStack(spacing: isCompact ? 8 : 10) {
+                                        Text("\(text.count)/\(maxChars)")
+                                            .font(.footnote)
+                                            .monospacedDigit()
+                                            .foregroundStyle(text.count >= maxChars ? .red : .white.opacity(0.8))
+                                            .frame(width: 58, alignment: .trailing)
+
+                                        Spacer()
+
+                                        Button { dismissKeyboard() } label: {
+                                            Label(L.hideKeyboard, systemImage: "keyboard.chevron.compact.down")
+                                                .labelStyle(.iconOnly)
+                                                .imageScale(.medium)
+                                                .foregroundStyle(.white.opacity(0.9))
+                                                .padding(isCompact ? 4 : 6)
+                                        }
+                                        .buttonStyle(.plain)
+
+                                        Button {
+                                            dismissKeyboard()
+                                            onSave()
+                                        } label: {
+                                            HStack(spacing: isCompact ? 6 : 8) {
+                                                if isSaving {
+                                                    ProgressView()
+                                                        .progressViewStyle(.circular)
+                                                        .tint(.white)
+                                                } else {
+                                                    Image(systemName: "checkmark")
+                                                }
+                                                Text(L.save)
+                                                    .font(AppFont.body)
+                                                    .fontWeight(.semibold)
+                                            }
+                                            .padding(.horizontal, isCompact ? 14 : 16)
+                                            .padding(.vertical, isCompact ? 7 : 9)
+                                            .whisperSendButtonGlass(isActive: !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !isSaving)
+                                            .foregroundStyle(.white)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSaving)
+                                        .opacity((text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSaving) ? 0.5 : 1)
+                                    }
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.bottom, 10)
+                                .padding(.top, 6)
                             }
-                            .scrollDismissesKeyboard(.interactively)
-                            .padding(10)
                             .frame(maxWidth: panelWidth, maxHeight: .infinity, alignment: .top)
-                            .frame(maxWidth: panelWidth)
                         }
                     )
                     .frame(maxWidth: panelWidth, maxHeight: panelMaxHeight, alignment: .top)
@@ -4956,6 +4972,8 @@ struct DiaryOverlayView: View {
     @State private var editText = ""
     @State private var editSelectedTags: Set<String> = []
     @State private var editIsPrivate = false
+    @State private var editIsSaving = false
+    @State private var editSaveError: String? = nil
     @State private var confirmAction: ConfirmAction? = nil
 
     // 通報・ブロック
@@ -5341,6 +5359,7 @@ struct DiaryOverlayView: View {
                 text: $editText,
                 selectedTags: $editSelectedTags,
                 isPrivatePost: $editIsPrivate,
+                isSaving: editIsSaving,
                 onCancel: { editTarget = nil },
                 onSave: {
                     guard let id = target.docId else { editTarget = nil; return }
@@ -5349,24 +5368,41 @@ struct DiaryOverlayView: View {
                     let newTags = Array(editSelectedTags).sorted()
                     let newIsPrivate = editIsPrivate
 
+                    editIsSaving = true
                     FirestoreService.updateBubble(
                         docId: id,
                         newMessage: newText,
                         tags: newTags,
                         isPrivate: newIsPrivate
                     ) { result in
-                        switch result {
-                        case .success:
-                            TagStore.shared.setTags(newTags, for: id)
-                            onEdited?(target, newText, newTags, newIsPrivate)
-                            editTarget = nil
-                        case .failure(let err):
-                            print("update error:", err)
-                            editTarget = nil
+                        DispatchQueue.main.async {
+                            editIsSaving = false
+                            switch result {
+                            case .success:
+                                TagStore.shared.setTags(newTags, for: id)
+                                onEdited?(target, newText, newTags, newIsPrivate)
+                                editTarget = nil
+                            case .failure(let err):
+                                print("update error:", err)
+                                AnalyticsService.recordNonFatal(err, context: [
+                                    "where": "updateBubble",
+                                    "docId": id
+                                ])
+                                // シートは閉じずエラー表示してリトライ可能にする
+                                editSaveError = err.localizedDescription
+                            }
                         }
                     }
                 }
             )
+            .alert(L.error, isPresented: Binding(
+                get: { editSaveError != nil },
+                set: { if !$0 { editSaveError = nil } }
+            )) {
+                Button(L.ok, role: .cancel) { editSaveError = nil }
+            } message: {
+                Text(editSaveError ?? "")
+            }
         }
 
         // アラート & Paywall
@@ -7063,6 +7099,8 @@ struct DiaryOverlayView: View {
     }
 
     private var computedDiaryTags: [String] {
+        // 表示順は「ライブラリへ追加した順」で固定。投稿削除等で順序が変動しないよう、
+        // 使用頻度ソートをやめて安定化させる。
         let hiddenIds = HiddenPostsManager.getHiddenIds()
         let tombstoned = tagStore.deletedTags
         let visible = bubbles
@@ -7074,31 +7112,19 @@ struct DiaryOverlayView: View {
                 return !hiddenIds.contains(docId)
             }
 
-        var totalCount: [String: Int] = [:]
-        var latestDate: [String: Date] = [:]
+        // 表示候補に「実際に投稿に付いているタグ」を集める。
+        // 削除済み (トゥームストーン) のタグは絶対に表示しない（同期失敗や他端末起因の取りこぼし防御）
+        var inUse: Set<String> = []
         for bubble in visible {
             var tags = bubble.tags
             if let docId = bubble.docId {
                 tags.append(contentsOf: tagStore.tags(for: docId))
             }
-            // 削除済み (トゥームストーン) のタグは絶対に表示しない（同期失敗や他端末起因の取りこぼし防御）
             tags.removeAll { tombstoned.contains($0) }
-            for tag in tags {
-                totalCount[tag, default: 0] += 1
-                if let existing = latestDate[tag] {
-                    if bubble.timestamp > existing { latestDate[tag] = bubble.timestamp }
-                } else {
-                    latestDate[tag] = bubble.timestamp
-                }
-            }
+            inUse.formUnion(tags)
         }
-        // 全期間の使用回数が多い順 → 同数なら最終使用日が新しい順
-        return totalCount.keys.sorted { a, b in
-            let ca = totalCount[a, default: 0]
-            let cb = totalCount[b, default: 0]
-            if ca != cb { return ca > cb }
-            return (latestDate[a] ?? .distantPast) > (latestDate[b] ?? .distantPast)
-        }
+        // ライブラリの追加順を尊重しつつ、実際に使われているタグだけ返す
+        return tagStore.library.filter { inUse.contains($0) }
     }
 
     // 軌跡タブは一時的に非表示（コードは残す）
@@ -10023,6 +10049,7 @@ final class AuthState: ObservableObject {
         let keysToRemove = [
             "user_seenBubbleIds",                        // 既読バブル
             "hidden_post_entries",                       // 24h 非表示投稿
+            "user_locallyHiddenBubbleIds",               // 権限不足で削除不可のバブル
             "private_custom_tag_library_v1",             // タグライブラリ
             "private_custom_tag_mapping_v1",
             "private_custom_tag_timestamps_v1",
@@ -12572,15 +12599,10 @@ struct BubbleSNSView: View {
 
     /// 使用回数順タグ（投稿画面用）— tagStore の全マッピングから集計
     private var recentFrequencyTagOrder: [String] {
-        var count: [String: Int] = [:]
-        for (_, tags) in tagStore.bubbleTagsByDocId {
-            for tag in tags {
-                count[tag, default: 0] += 1
-            }
-        }
-        return count.keys.sorted { a, b in
-            count[a, default: 0] > count[b, default: 0]
-        }
+        // ライブラリ追加順を返す（削除等で順序が揺れないよう安定化）。
+        // 以前は使用頻度順だったが、同カウントのタイブレーカーが辞書順依存で
+        // 並びがバラついていた。ユーザー視点で予測しやすい「自分が追加した順」に統一。
+        return tagStore.library
     }
 
     @State private var myDiaryCursor: QueryDocumentSnapshot? = nil
@@ -15318,30 +15340,39 @@ struct BubbleSNSView: View {
     private var freshUnseenHours: TimeInterval { 6 * 60 * 60 }
 
     private func prioritizedDocsByPreferredLanguage(_ docs: [QueryDocumentSnapshot]) -> [QueryDocumentSnapshot] {
-        // 6 象限の順序（鮮度優先）:
-        //   1. 未読 × 直近6h  × 優先言語 × top-N シャッフル
-        //   2. 未読 × 直近6h  × 非優先言語 × top-N シャッフル
-        //   3. 未読 × 6h超    × 優先言語 × timestamp 降順
-        //   4. 未読 × 6h超    × 非優先言語 × timestamp 降順
-        //   5. 既読 × 優先言語 × LRU 昇順（しばらく見てないもの優先）
+        // 6 象限の順序（言語優先 > 鮮度 > 既読）:
+        //   1. 未読 × 優先言語 × 直近6h  × top-N シャッフル
+        //   2. 未読 × 優先言語 × 6h超    × timestamp 降順
+        //   3. 未読 × 非優先言語 × 直近6h × top-N シャッフル
+        //   4. 未読 × 非優先言語 × 6h超   × timestamp 降順
+        //   5. 既読 × 優先言語 × LRU 昇順
         //   6. 既読 × 非優先言語 × LRU 昇順
         //
-        // 「全件既読」になった瞬間に既読リストをリセットして、2 周目以降も
-        // 1 周目と同じ「未読シャッフル」挙動になるようにする。
+        // 言語が一番強い軸: 優先言語のバブルを使い切るまで非優先言語は出ない。
+        // 同じ言語内では「鮮度（直近6h 未読 → 古い未読 → 既読）」で並ぶ。
+        //
+        // 「未読が画面定員未満」になった瞬間に既読リストをリセット。
+        // 単純な allSatisfy(seen) 判定だと、画面に出ても一度もタップされない
+        // バブルが永久に未読扱いとなり 2 周目突入のトリガーが引かれない。
+        // 未読数が maxBubbleCount を下回ったら 1 周終了とみなして seen を全消去 →
+        // 1 周目と同じ「未読シャッフル」挙動を取り戻す。
         var seen = SeenBubblesManager.seenSet()
         var seenRank = SeenBubblesManager.seenRank()
 
-        if !docs.isEmpty && docs.allSatisfy({ seen.contains($0.documentID) }) {
-            SeenBubblesManager.clear()
-            seen = []
-            seenRank = [:]
+        if !docs.isEmpty {
+            let unseenCount = docs.lazy.filter { !seen.contains($0.documentID) }.count
+            if unseenCount < maxBubbleCount {
+                SeenBubblesManager.clear()
+                seen = []
+                seenRank = [:]
+            }
         }
 
         let freshCutoff = Date().addingTimeInterval(-freshUnseenHours)
 
         var freshUnseenPreferred: [QueryDocumentSnapshot] = []
-        var freshUnseenOther: [QueryDocumentSnapshot] = []
         var staleUnseenPreferred: [QueryDocumentSnapshot] = []
+        var freshUnseenOther: [QueryDocumentSnapshot] = []
         var staleUnseenOther: [QueryDocumentSnapshot] = []
         var seenPreferred: [QueryDocumentSnapshot] = []
         var seenOther: [QueryDocumentSnapshot] = []
@@ -15350,17 +15381,17 @@ struct BubbleSNSView: View {
             let isSeen = seen.contains(doc.documentID)
             let isPreferred = documentMatchesPreferredLanguage(doc)
             let isFresh = documentIsFresh(doc, cutoff: freshCutoff)
-            switch (isSeen, isFresh, isPreferred) {
+            switch (isSeen, isPreferred, isFresh) {
             case (false, true,  true):  freshUnseenPreferred.append(doc)
-            case (false, true,  false): freshUnseenOther.append(doc)
-            case (false, false, true):  staleUnseenPreferred.append(doc)
+            case (false, true,  false): staleUnseenPreferred.append(doc)
+            case (false, false, true):  freshUnseenOther.append(doc)
             case (false, false, false): staleUnseenOther.append(doc)
-            case (true,  _,     true):  seenPreferred.append(doc)
-            case (true,  _,     false): seenOther.append(doc)
+            case (true,  true,  _):     seenPreferred.append(doc)
+            case (true,  false, _):     seenOther.append(doc)
             }
         }
 
-        // 未読象限: 新しい top N をシャッフル、それ以降は timestamp 降順のまま
+        // 未読のフレッシュ象限: 新しい top N をシャッフル、それ以降は timestamp 降順
         let unseenShuffleTopN = 10
         freshUnseenPreferred = shufflePrefix(freshUnseenPreferred, count: unseenShuffleTopN)
         freshUnseenOther     = shufflePrefix(freshUnseenOther, count: unseenShuffleTopN)
@@ -15371,8 +15402,8 @@ struct BubbleSNSView: View {
         seenOther.sort     { (seenRank[$0.documentID] ?? .max) < (seenRank[$1.documentID] ?? .max) }
 
         return freshUnseenPreferred
-            + freshUnseenOther
             + staleUnseenPreferred
+            + freshUnseenOther
             + staleUnseenOther
             + seenPreferred
             + seenOther
@@ -15941,8 +15972,13 @@ struct BubbleSNSView: View {
     }
 
     private func mergedMyBubbles(remote: [Bubble], cached: [Bubble]) -> [Bubble] {
-        let all = remote + cached
-        let merged = Dictionary(grouping: all, by: { $0.docId ?? "\($0.message)|\($0.timestamp.timeIntervalSince1970)" })
+        // 削除しようとして権限不足だったバブルはローカル非表示扱いとして弾く
+        let hiddenLocally = LocallyHiddenBubblesManager.loadSet()
+        let filterAll = (remote + cached).filter { b in
+            guard let id = b.docId else { return true }
+            return !hiddenLocally.contains(id)
+        }
+        let merged = Dictionary(grouping: filterAll, by: { $0.docId ?? "\($0.message)|\($0.timestamp.timeIntervalSince1970)" })
             .compactMap { _, group -> Bubble? in
                 let preferred = group.sorted {
                     if $0.isPrivate != $1.isPrivate { return $0.isPrivate && !$1.isPrivate }
@@ -16273,13 +16309,30 @@ struct BubbleSNSView: View {
     private func deleteMyBubble(_ bubble: Bubble) {
         if let id = bubble.docId {
             FirestoreService.delete(docId: id) { result in
-                switch result {
-                case .success:
-                    withAnimation { myBubbles.removeAll { $0.docId == id } }
-                    persistMyBubblesCache()
-                    refreshMyTimelineBubble()
-                case .failure(let err):
-                    print("delete error:", err)
+                DispatchQueue.main.async {
+                    switch result {
+                    case .success:
+                        withAnimation { myBubbles.removeAll { $0.docId == id } }
+                        persistMyBubblesCache()
+                        refreshMyTimelineBubble()
+                    case .failure(let err):
+                        print("delete error:", err)
+                        AnalyticsService.recordNonFatal(err, context: [
+                            "where": "deleteMyBubble",
+                            "docId": id
+                        ])
+                        // 権限不足など Firestore 側で削除できない場合は
+                        // ローカル非表示にフォールバックして UI からだけ消す。
+                        let nsErr = err as NSError
+                        let isPermission = nsErr.domain == "FIRFirestoreErrorDomain"
+                            && nsErr.code == 7  // PermissionDenied
+                        if isPermission {
+                            LocallyHiddenBubblesManager.hide(docId: id)
+                            withAnimation { myBubbles.removeAll { $0.docId == id } }
+                            persistMyBubblesCache()
+                            refreshMyTimelineBubble()
+                        }
+                    }
                 }
             }
         } else {
@@ -17879,18 +17932,16 @@ enum AccountDeletionService {
     }
 
     /// 認証が済んだ後の実処理。Firestore → revokeToken → Auth.delete() → ローカルクリア の順
+    /// データ削除はベストエフォート: 個別失敗は Crashlytics に記録するが、全体は止めない。
+    /// （部分的にゴミデータが残っても、Firebase Auth ユーザーが消えればユーザーは戻れない）
     private static func performDeletion(
         uid: String,
         user: User,
         authorizationCode: String?,
         completion: @escaping (Result<Void, Error>) -> Void
     ) {
-        deleteFirestoreData(uid: uid) { firestoreResult in
-            if case .failure(let e) = firestoreResult {
-                AnalyticsService.recordNonFatal(e, context: ["step": "firestore"])
-                completion(.failure(e))
-                return
-            }
+        deleteFirestoreData(uid: uid) { _ in
+            // 個別 Firestore 削除エラーは内部で Crashlytics 送信済み。続行する。
 
             // Apple トークン失効（Apple Sign In ユーザーのみ）
             let revokeStep: (@escaping () -> Void) -> Void = { next in
@@ -17920,49 +17971,60 @@ enum AccountDeletionService {
         }
     }
 
-    /// bubbles (userId == uid) と users/{uid}/* subcollection を一掃
+    /// bubbles (userId == uid) と users/{uid}/* subcollection を一掃。
+    /// 個別の削除エラーはログに残しつつ次へ進む（ベストエフォート）。
     private static func deleteFirestoreData(uid: String,
                                              completion: @escaping (Result<Void, Error>) -> Void) {
         let db = Firestore.firestore()
 
-        func deleteBubbles(_ done: @escaping (Result<Void, Error>) -> Void) {
+        func deleteBubbles(_ done: @escaping () -> Void) {
             db.collection("bubbles").whereField("userId", isEqualTo: uid).limit(to: 500)
                 .getDocuments { snap, err in
-                    if let err = err { done(.failure(err)); return }
-                    guard let docs = snap?.documents, !docs.isEmpty else { done(.success(())); return }
+                    if let err = err {
+                        AnalyticsService.recordNonFatal(err, context: ["step": "deleteBubbles", "phase": "fetch"])
+                        done(); return
+                    }
+                    guard let docs = snap?.documents, !docs.isEmpty else { done(); return }
                     let batch = db.batch()
                     docs.forEach { batch.deleteDocument($0.reference) }
                     batch.commit { err in
-                        if let err = err { done(.failure(err)) }
-                        else { deleteBubbles(done) }  // 次ページ
+                        if let err = err {
+                            AnalyticsService.recordNonFatal(err, context: ["step": "deleteBubbles", "phase": "commit"])
+                            done()  // 続行（部分失敗を許容）
+                        } else {
+                            deleteBubbles(done)  // 次ページ
+                        }
                     }
                 }
         }
 
-        func deleteSub(_ name: String, _ done: @escaping (Result<Void, Error>) -> Void) {
+        func deleteSub(_ name: String, _ done: @escaping () -> Void) {
             let col = db.collection("users").document(uid).collection(name)
             col.limit(to: 500).getDocuments { snap, err in
-                if let err = err { done(.failure(err)); return }
-                guard let docs = snap?.documents, !docs.isEmpty else { done(.success(())); return }
+                if let err = err {
+                    AnalyticsService.recordNonFatal(err, context: ["step": "deleteSub:\(name)", "phase": "fetch"])
+                    done(); return
+                }
+                guard let docs = snap?.documents, !docs.isEmpty else { done(); return }
                 let batch = db.batch()
                 docs.forEach { batch.deleteDocument($0.reference) }
                 batch.commit { err in
-                    if let err = err { done(.failure(err)) }
-                    else { deleteSub(name, done) }
+                    if let err = err {
+                        AnalyticsService.recordNonFatal(err, context: ["step": "deleteSub:\(name)", "phase": "commit"])
+                        done()
+                    } else {
+                        deleteSub(name, done)
+                    }
                 }
             }
         }
 
-        deleteBubbles { res1 in
-            if case .failure(let e) = res1 { completion(.failure(e)); return }
-            deleteSub("liked_bubbles") { res2 in
-                if case .failure(let e) = res2 { completion(.failure(e)); return }
-                deleteSub("private_tag_meta") { res3 in
-                    if case .failure(let e) = res3 { completion(.failure(e)); return }
-                    deleteSub("private_tag_links") { res4 in
-                        if case .failure(let e) = res4 { completion(.failure(e)); return }
-                        deleteSub("blocked_users") { res5 in
-                            completion(res5)
+        deleteBubbles {
+            deleteSub("liked_bubbles") {
+                deleteSub("private_tag_meta") {
+                    deleteSub("private_tag_links") {
+                        deleteSub("blocked_users") {
+                            completion(.success(()))
                         }
                     }
                 }
@@ -17979,6 +18041,7 @@ enum AccountDeletionService {
             "bubble_user_id",                 // UserManager.localKey
             "user_seenBubbleIds",             // 既読
             "hidden_post_entries",            // 非表示
+            "user_locallyHiddenBubbleIds",    // 権限不足で削除不可のバブル
             "private_custom_tag_library_v1",
             "private_custom_tag_mapping_v1",
             "private_custom_tag_timestamps_v1",
@@ -18082,18 +18145,61 @@ enum FirestoreService {
     }
 
     static func updateBubble(docId: String, newMessage: String, tags: [String], isPrivate: Bool, completion: @escaping (Result<Void, Error>) -> Void) {
-        let data: [String: Any] = [
-            "message": newMessage,
-            "tags": tags,
-            "isPrivate": isPrivate ? true : FieldValue.delete()
-        ]
-        db.collection("bubbles").document(docId).updateData(data) { err in
-            if let err = err { completion(.failure(err)) } else { completion(.success(())) }
+        // 古いバージョンで作成されたバブルは tags / isPrivate / x / y / size / timestamp が
+        // 欠けている可能性があり、その状態で updateData すると rules の `validBubbleTypes`
+        // で弾かれる。事前にドキュメントを取得して欠損フィールドを補填してから保存する。
+        let ref = db.collection("bubbles").document(docId)
+        ref.getDocument { snap, err in
+            if let err = err {
+                completion(.failure(err)); return
+            }
+            guard let snap = snap, snap.exists, let existing = snap.data() else {
+                completion(.failure(NSError(
+                    domain: "FirestoreService",
+                    code: -1,
+                    userInfo: [NSLocalizedDescriptionKey: "Document not found"]
+                )))
+                return
+            }
+
+            // userId が無い、もしくは現在の auth.uid と不一致のバブルは
+            // 所有権ルールで update できない → 専用エラーを返す。
+            let currentUid = Auth.auth().currentUser?.uid
+            let bubbleUserId = existing["userId"] as? String
+            if bubbleUserId == nil || bubbleUserId != currentUid {
+                completion(.failure(NSError(
+                    domain: "FirestoreService",
+                    code: 7, // PermissionDenied 相当
+                    userInfo: [
+                        NSLocalizedDescriptionKey: "このバブルは現在のアカウントに紐付いていないため編集できません。",
+                        "bubbleUserId": bubbleUserId ?? "(missing)",
+                        "currentUserId": currentUid ?? "(missing)"
+                    ]
+                )))
+                return
+            }
+
+            var data: [String: Any] = [
+                "message": newMessage,
+                "tags": tags,
+                "isPrivate": isPrivate
+            ]
+            // validBubbleTypes が要求するフィールドを欠損していれば補填
+            if existing["x"] == nil { data["x"] = 0 }
+            if existing["y"] == nil { data["y"] = 0 }
+            if existing["size"] == nil { data["size"] = 50 }
+            if existing["timestamp"] == nil {
+                data["timestamp"] = Timestamp(date: Date())
+            }
+
+            ref.updateData(data) { err in
+                if let err = err { completion(.failure(err)) } else { completion(.success(())) }
+            }
         }
     }
 
     static func updatePrivacy(docId: String, isPrivate: Bool, completion: @escaping (Result<Void, Error>) -> Void) {
-        let data: [String: Any] = isPrivate ? ["isPrivate": true] : ["isPrivate": FieldValue.delete()]
+        let data: [String: Any] = ["isPrivate": isPrivate]
         db.collection("bubbles").document(docId).updateData(data) { err in
             if let err = err { completion(.failure(err)) } else { completion(.success(())) }
         }
@@ -18332,6 +18438,45 @@ enum SeenBubblesManager {
     }
 }
 
+// MARK: - ローカル非表示バブル管理
+/// Firestore 上の所有権が他 UID にあって削除できないバブルを、
+/// この端末からだけ非表示にするためのストア。docId ベースで保持する。
+enum LocallyHiddenBubblesManager {
+    private static let key = "user_locallyHiddenBubbleIds"
+
+    static func hide(docId: String) {
+        var list = loadList()
+        if !list.contains(docId) {
+            list.append(docId)
+            UserDefaults.standard.set(list, forKey: key)
+        }
+    }
+
+    static func unhide(docId: String) {
+        var list = loadList()
+        if let idx = list.firstIndex(of: docId) {
+            list.remove(at: idx)
+            UserDefaults.standard.set(list, forKey: key)
+        }
+    }
+
+    static func isHidden(docId: String) -> Bool {
+        loadSet().contains(docId)
+    }
+
+    static func loadSet() -> Set<String> {
+        Set(loadList())
+    }
+
+    static func clear() {
+        UserDefaults.standard.removeObject(forKey: key)
+    }
+
+    private static func loadList() -> [String] {
+        UserDefaults.standard.stringArray(forKey: key) ?? []
+    }
+}
+
 // MARK: - 利用規約同意管理
 enum TermsAgreementManager {
     private static let agreedKey = "terms_agreed_v1"
@@ -18411,18 +18556,9 @@ struct TermsAgreementView: View {
 
     // ── 背景画像選択 ──
     private static func pickBackground() -> String {
-        let dayPhase = BubbleSNSView.DayPhase.from()
-        let suffix: String = {
-            switch dayPhase {
-            case .morning: return "_morning"
-            case .daytime: return "_day"
-            case .evening: return "_evening"
-            case .night:   return "_night"
-            }
-        }()
-        let bases = ["cherry_mirror", "windmill_hill", "lighthouse", "balcony"]
-        let base = bases[Int.random(in: 0..<bases.count)]
-        return base + suffix
+        // オンボーディングは「夜の水平線」固定。
+        // 時間帯やランダムに左右されない一貫した第一印象を作る。
+        return "horizon_night"
     }
 
     private func analyticsStepName(_ phase: Phase) -> String {
